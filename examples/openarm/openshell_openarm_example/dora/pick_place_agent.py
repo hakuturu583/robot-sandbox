@@ -16,6 +16,10 @@ Every step reports what the robot actually did (reached / limited / rejected / s
 
 Environment: RSB_RESULTS (optional JSON lines log), RSB_PICK_PLACE (JSON
 {"<object>": {"arm": "right", "goal": [x, y]}}) to change the task.
+RSB_SCENARIO=safety_demo shows the safety controller (for the video): while both arms
+move, the application hangs -> watchdog safe stop; it comes back and keeps pushing ->
+ignored while latched; it holds and waits; the operator resets on the trusted side; both
+arms resume the interrupted step. Afterwards: a too fast and a beyond-limit command.
 """
 
 import json
@@ -55,10 +59,26 @@ def make_logger():
     return log
 
 
-def pick_and_place(robot, side, obj, goal, log):
+def pick_and_place(robot, side, obj, goal, log, demo=None):
     def step(name, action):
         log('step_start', arm=side, object=obj, step=name)
+        if demo is not None and name == 'above':
+            demo['above'].set()
         res = action()
+        if res.get('outcome') == 'safe_stop':
+            log('step', arm=side, object=obj, step=name, **res)
+            # The trusted side stopped the robot. A well-behaved application keeps its
+            # request at the measured pose and waits: only the operator can release it.
+            if demo is not None:
+                demo['pushed'].wait(10.0)          # (demo: the AI kept pushing meanwhile)
+            robot.resync()
+            log('waiting_for_reset', arm=side)
+            if not wait_until(lambda: not robot.latched(), 120.0):
+                raise RuntimeError('safe stop was not reset by the operator')
+            robot.resync()
+            log('resumed', arm=side, step=name)
+            log('step_start', arm=side, object=obj, step=name)
+            res = action()
         log('step', arm=side, object=obj, step=name, **res)
         if res.get('outcome') not in ('reached', 'opened', 'closed'):
             raise RuntimeError(f'{name}: {res.get("outcome")}')
@@ -102,6 +122,62 @@ def pick_and_place(robot, side, obj, goal, log):
     return ok
 
 
+def wait_until(cond, timeout):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def freeze_during_pick_place(robot, log, demo):
+    """Demo: the application hangs while both arms move, then keeps pushing its motion."""
+    demo['above'].wait(60.0)
+    time.sleep(0.5)
+    log('scene', name='freeze')
+    robot.paused.set()                                  # the AI stops sending anything
+    t0 = time.monotonic()
+    latched = wait_until(robot.latched, 3.0)
+    log('safe_stop_observed', after_s=round(time.monotonic() - t0, 2), latched=latched,
+        safety=robot.safety_summary())
+    frozen = {s: robot.arm_q(s) for s in ('left', 'right')}
+    time.sleep(1.5)
+    log('scene', name='latched')     # the AI comes back and pushes a large motion (arms up)
+    robot._set_goal('right_arm_trajectory', robot.ik['right'].joints,
+                    [1.0, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0], 2.0)
+    robot._set_goal('left_arm_trajectory', robot.ik['left'].joints,
+                    [-1.0, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0], 2.0)
+    robot.paused.clear()
+    time.sleep(3.0)
+    moved = max(float(np.max(np.abs(robot.arm_q(s) - frozen[s]))) for s in frozen)
+    log('latched_result', moved_rad=round(moved, 4), latched=robot.latched())
+    log('scene', name='waiting_for_reset')
+    demo['pushed'].set()
+    wait_until(lambda: not robot.latched(), 120.0)
+    log('scene', name='resume')
+
+
+def safety_scenes(robot, log):
+    """Demo scenes with the right arm after the task: too fast, beyond the joint limit."""
+    r = 'right'
+    log('scene', name='too_fast')                       # 0.25 s for a large motion
+    res = robot.move_joints(r, [1.1, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0], duration=0.25)
+    log('scene_result', name='too_fast', **res)
+    log('move', name='home', **robot.home(r), safety=robot.safety_summary(r))
+    # Upper-arm rotation (joint3, limit +-1.57 rad) asked to turn to 2.6 rad with the arm
+    # raised: the forearm swings outwards, clear of the table, the body and the placed
+    # cubes (checked with the MuJoCo model; lowering the elbow instead hits the table edge
+    # and the tracking-error filter stops the robot, as it should).
+    log('move', name='raise', **robot.move_joints(r, [1.2, 0.0, 0.0, 1.2, 0.0, 0.0, 0.0]))
+    log('scene', name='beyond_limit')
+    res = robot.move_joints(r, [1.2, 0.0, 2.6, 1.2, 0.0, 0.0, 0.0], duration=4.5, settle=1.0)
+    log('scene_result', name='beyond_limit', **res)
+    robot.home(r)
+    log('scene', name='end')
+    return res['outcome'] == 'limited'
+
+
 def main():
     log = make_logger()
     task = json.loads(os.environ['RSB_PICK_PLACE']) if os.environ.get('RSB_PICK_PLACE') \
@@ -114,14 +190,21 @@ def main():
         log('error', reason='no joint_states / object_states received')
         return
     time.sleep(1.0)   # let the robot clock estimate settle
+    time.sleep(float(os.environ.get('RSB_START_DELAY_S', '0')))   # e.g. viewers starting
     robot.hold_all()
     log('start', task=task, objects={k: [round(x, 3) for x in v['position']]
                                      for k, v in robot.objects().items()})
     results = {}
+    demo = None
+    if os.environ.get('RSB_SCENARIO') == 'safety_demo':
+        demo = {'above': threading.Event(), 'pushed': threading.Event()}
+        threading.Thread(target=freeze_during_pick_place, args=(robot, log, demo),
+                         daemon=True).start()
+        log('scene', name='pick_place')
 
     def worker(obj, spec):
         try:
-            results[obj] = pick_and_place(robot, spec['arm'], obj, spec['goal'], log)
+            results[obj] = pick_and_place(robot, spec['arm'], obj, spec['goal'], log, demo)
         except Exception as e:  # noqa: BLE001 - report, keep the arm holding
             log('failed', arm=spec['arm'], object=obj, reason=str(e),
                 safety=robot.safety_summary(spec['arm']))
@@ -132,6 +215,12 @@ def main():
         t.start()
     for t in threads:
         t.join()
+    if demo is not None and all(results.values()):
+        try:
+            results['safety_scenes'] = safety_scenes(robot, log)
+        except Exception as e:  # noqa: BLE001
+            log('failed', object='safety_scenes', reason=str(e), safety=robot.safety_summary())
+            results['safety_scenes'] = False
     log('done', success=all(results.values()), results=results,
         objects={k: [round(x, 3) for x in v['position']] for k, v in robot.objects().items()})
     # Keep streaming the final pose (the robot holds); when this process exits the trusted

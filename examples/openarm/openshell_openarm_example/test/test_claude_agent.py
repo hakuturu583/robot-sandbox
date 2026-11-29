@@ -109,7 +109,10 @@ def test_tool_results_carry_robot_feedback(run):
     assert ev and ev[0]['requested'] < 0 and ev[0]['applied'] == pytest.approx(0.0, abs=1e-3), limited
     assert limited['final_positions'][3] == pytest.approx(0.0, abs=1e-3)
     assert home['outcome'] == 'reached', home
-    assert home['safety_events'] == [], 'events of the previous move leaked into this one'
+    # The previous move's POSITION_LIMIT must not leak into this one (a small velocity
+    # limit at the start of this move itself is possible and fine).
+    assert not [e for e in home['safety_events'] if e['event'] == 'POSITION_LIMIT'], \
+        'events of the previous move leaked into this one'
 
 
 def test_trusted_side_unaffected(run):

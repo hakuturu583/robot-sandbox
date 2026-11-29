@@ -45,7 +45,9 @@ LOOKAHEAD = 0.1   # [s] time_from_start of each streamed setpoint
 # gripper (TCP) space.
 REACHED_TOL = 0.05        # [rad] joint error accepted as reached without settling
 SETTLED_VEL = 0.03        # [rad/s]
-MAX_SAG = 0.25            # [rad] larger errors after settling: blocked / limited
+MAX_SAG = 0.35            # [rad] larger errors after settling: blocked / limited (the weak
+#                           wrist actuators of the MJCF sag up to ~0.3 rad; blocked arms are
+#                           caught by the TCP check after the corrections)
 TCP_TOL = 0.006           # [m] correct the sag above this TCP error
 TCP_MAX_ERROR = 0.02      # [m] report not_reached above this
 
@@ -65,6 +67,7 @@ class SimRobot:
         self.goals = {}            # output id -> (joint names, start, target, t0, duration)
         self.got_state = threading.Event()
         self.got_objects = threading.Event()
+        self.paused = threading.Event()   # set: send nothing (simulates a hung application)
         model = ik_model or load_model()
         self.ik = {s: ArmIK(model, s) for s in SIDES}
         self.ik_lock = threading.Lock()
@@ -105,6 +108,8 @@ class SimRobot:
                     self.acks.append(msg)
 
     def _stream(self, node):
+        if self.paused.is_set():
+            return
         with self.lock:
             goals = dict(self.goals)
         now = time.monotonic()
@@ -156,6 +161,21 @@ class SimRobot:
                 'safe_stop_latched': bool(s.get('safe_stop_latched')),
                 'events': [{'joint': e['joint'], 'event': e['code_name']} for e in events][:6]}
 
+    def latched(self):
+        """True while the trusted safety controller holds a (latched) safe stop."""
+        with self.lock:
+            return bool(self.safety.get('safe_stop_latched'))
+
+    def resync(self):
+        """Restart every setpoint stream from the measured pose (e.g. during / after a safe
+        stop, so that the robot does not jump to stale setpoints once it is released)."""
+        for side in SIDES:
+            for out_id, names in ((f'{side}_arm_trajectory', ARM_JOINTS[side]),
+                                  (f'{side}_gripper_trajectory', [FINGER[side]])):
+                with self.lock:
+                    cur = np.array([self.positions.get(n, 0.0) for n in names])
+                    self.goals[out_id] = (names, cur, cur.copy(), time.monotonic(), 0.0)
+
     def hold_all(self):
         """Start streaming the current pose of everything that has no goal yet."""
         for side in SIDES:
@@ -204,7 +224,9 @@ class SimRobot:
             if elapsed <= duration + LOOKAHEAD:
                 continue
             settled = self.arm_speed(side) < SETTLED_VEL
-            if err < tol or (settled and err < MAX_SAG):
+            # Reached only once the arm is at rest: TCP corrections measured on a moving arm
+            # would overshoot.
+            if settled and err < max(tol, MAX_SAG):
                 outcome = 'reached'
                 break
             if elapsed > duration + settle and (settled or elapsed > duration + 2 * settle):
@@ -233,16 +255,25 @@ class SimRobot:
             return {'outcome': 'unreachable', 'target': [round(x, 3) for x in pos],
                     'ik_position_error_m': round(ep, 3)}
         res = self.move_joints(side, q, duration)
-        # Closed loop in TCP space: compensate the gravity sag (at most two corrections).
+        # Closed loop in TCP space: compensate the gravity sag (at most four corrections).
         target = np.asarray(pos, float)
-        for _ in range(2):
+        aim = target.copy()   # IK target, accumulates the corrections
+        trace = []
+        for _ in range(4):
             tcp = self.tcp(side)
             if res['outcome'] != 'reached' or np.linalg.norm(target - tcp) < TCP_TOL:
                 break
             with self.ik_lock:
+                corr = target - tcp
+                corr *= min(1.0, 0.03 / max(float(np.linalg.norm(corr)), 1e-9))  # <= 3 cm
+                # Seed with the previous solution: from a measured pose (e.g. where a safe
+                # stop froze the arm) the solver can end in a local minimum.
+                aim = aim + corr
                 q, ep, er, _ = self.ik[side].solve_grasp(
-                    target + (target - tcp), self.arm_q(side), yaw=yaw,
+                    aim, q, yaw=yaw,
                     pitches=(pitch, *[p for p in (0.35, 0.2, 0.0, 0.5) if p != pitch]))
+            trace.append({'tcp_error': round(float(np.linalg.norm(target - tcp)), 4),
+                          'ik_error': round(ep, 4)})
             if ep > 0.005:
                 break
             res = self.move_joints(side, q, 0.6)
@@ -253,6 +284,7 @@ class SimRobot:
         res['tcp'] = [round(float(x), 3) for x in tcp]
         res['tcp_error_m'] = round(float(np.linalg.norm(target - tcp)), 4)
         res['pitch_rad'] = pitch
+        res['corrections'] = trace
         return res
 
     def gripper(self, side, close, duration=None):

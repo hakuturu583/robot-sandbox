@@ -77,6 +77,13 @@ class Stack:
         return time.monotonic() - t0
 
     def down(self):
+        # Keep the containers' logs with the results (diagnosis of failed runs).
+        logs = self.results / 'logs'
+        for service in ('robot-control', 'robot-bridge', 'application'):
+            r = sh(['docker', 'logs', self.container(service)], check=False)
+            if r.returncode == 0:
+                logs.mkdir(exist_ok=True)
+                (logs / f'{service}.log').write_text(r.stdout + r.stderr)
         sh([CLI, 'down', str(self.config), '--state-dir', str(self.state)], check=False,
            timeout=120)
 

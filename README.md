@@ -12,6 +12,10 @@ Application Sandbox (非信頼)            ROS 2 Sandbox (信頼)
                                             JTC ─▶ SafetyController (filter chain) ─▶ Hardware
 ```
 
+[![デモ動画 (YouTube)](https://img.youtube.com/vi/uCAuF00FVgA/hqdefault.jpg)](https://youtu.be/uCAuF00FVgA)
+
+▶ [デモ動画 (YouTube)](https://youtu.be/uCAuF00FVgA)
+
 | 役割 | 担当 |
 |---|---|
 | 隔離・実行環境管理 | OpenShell (External Compute Driver `robot`) + Docker Compose |
@@ -71,8 +75,10 @@ MuJoCo シミュレーションでのピック&プレース (`config/runtime_sim
 | OpenShell external compute driver | ✅ 実 gateway と交渉・create・delete / ⚠ gateway phase は Ready で安定しない (Supervisor 非搭載) |
 | RViz デモ動画 (両腕, 要求 vs 実際) | ✅ `tools/rviz/record_rviz.py` |
 | Claude Agent SDK で制御する Dora ノードのサンプル | ✅ `dora/claude_agent.py` (モック API で結合試験、実モデルでは未実行) |
-| MuJoCo シミュレーションでのピック&プレース (両腕, 物体あり) | ✅ `runtime_sim.yaml` (スクリプト) / `runtime_claude_sim.yaml` (Claude, モック API で結合試験) |
+| MuJoCo シミュレーションでのピック&プレース (両腕, 物体あり, 非常停止デモ) | ✅ `runtime_sim.yaml` (スクリプト) / `runtime_claude_sim.yaml` (Claude, モック API で結合試験) |
 | Agnocast / 実機 / シミュレーター | 未実施 (理由は test-report) |
+
+ドキュメント (MkDocs): `pip install "mkdocs-material==9.6.*" && mkdocs serve` — チュートリアル・構成図・リファレンス。
 
 詳細: [Architecture](docs/architecture.md) · [Test Report](docs/test-report.md) ·
 [Performance Report](docs/performance-report.md)

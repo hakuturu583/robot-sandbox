@@ -1,21 +1,32 @@
-# Pick-and-place video (MuJoCo)
+# Pick-and-place safety demo video (MuJoCo + RViz)
 
-`record_sim.py` records the MuJoCo pick-and-place sample (`config/runtime_sim.yaml`) and
-renders an explanatory video:
+`record_sim.py` runs the MuJoCo pick-and-place with `RSB_SCENARIO=safety_demo` and renders a
+1920x1080 video: MuJoCo (left) and RViz (right) side by side, the scene explanation, the
+arms' steps and the safety decision below (Japanese).
 
-1. runs the real stack (Application Sandbox → Dora → SafetyController → mujoco_ros2_control),
-2. records joint states, object poses and the safety decision on the trusted side and the
-   agent's step events (application logs),
-3. replays the recording into the same MuJoCo scene offscreen and composes 1920x1080 frames
-   with a step panel (Japanese), then encodes `pick_place.mp4`.
+Scenes: both arms pick and place → the application hangs → watchdog safe stop → the
+application comes back and pushes a large motion (ignored while latched; RViz shows it as a
+translucent orange ghost) → it waits → **the operator resets** (this script, on the trusted
+side) → both arms resume and finish → a too fast command → a command beyond the joint limit.
 
-The video is a replay of recorded states (rendering does not run inside the sandboxes:
-there is no GPU/EGL there).
+How it is made:
+
+1. the real stack runs (Application Sandbox → Dora → SafetyController → mujoco_ros2_control),
+2. `scene_recorder.py` (inside robot-control) records joint states, observed objects and the
+   safety decision, and publishes the table / cubes / goals for RViz,
+3. RViz (`viz_sim.launch.py`, image `rsb/openarm-viz:jazzy` from `tools/rviz`) joins the
+   ROS 2 Sandbox and is screen-recorded on Xvfb; the ghost comes from `tools/rviz/viz_helper.py`,
+4. the MuJoCo view is a replay of the recorded states (no GPU/EGL in the sandboxes), composed
+   with the RViz frames by wall-clock time.
 
 ```bash
-Xvfb :97 -screen 0 1920x1080x24 &
-pip install mujoco==3.15.0 pillow
+Xvfb :97 -screen 0 1920x1080x24 &      # MuJoCo (GLFW)
+Xvfb :98 -screen 0 1920x1080x24 &      # RViz
+pip install mujoco==3.15.0 pillow pyyaml
 git clone https://github.com/enactic/openarm_mujoco /tmp/openarm_mujoco   # pinned commit in openarm.repos
 DISPLAY=:97 MUJOCO_GL=glfw OPENARM_MUJOCO_DIR=/tmp/openarm_mujoco \
-  python3 tools/sim_video/record_sim.py /tmp/simvid          # RERENDER=1: render only
+  python3 tools/sim_video/record_sim.py /tmp/simvid          # RERENDER=1: compose only
 ```
+
+RViz and the MuJoCo replay use software rendering; on a small machine the controller may
+report `CYCLE_OVERRUN` while recording (shown in the video as it happened).

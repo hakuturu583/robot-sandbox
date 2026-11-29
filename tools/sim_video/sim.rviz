@@ -1,0 +1,54 @@
+Panels: []
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.25
+      Plane Cell Count: 16
+      Color: 150; 155; 165
+    - Class: rviz_default_plugins/RobotModel
+      Name: Robot (measured joint states)
+      Enabled: true
+      Alpha: 1
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+      TF Prefix: ""
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Scene (table, observed objects, goals)
+      Enabled: true
+      Topic:
+        Value: /rsb_viz/scene
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Requested by AI agent (orange ghost)
+      Enabled: true
+      Topic:
+        Value: /rsb_viz/ghost
+  Global Options:
+    Background Color: 236; 238; 242
+    Fixed Frame: world
+    Frame Rate: 30
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.35
+      Focal Point:
+        X: 0.33
+        Y: 0.0
+        Z: 0.48
+      Pitch: 0.5236
+      Yaw: -0.5236
+      Target Frame: <Fixed Frame>
+Window Geometry:
+  Width: 1920
+  Height: 1080
+  X: 0
+  Y: 0
+  Hide Left Dock: true
+  Hide Right Dock: true
+  Displays:
+    collapsed: true
