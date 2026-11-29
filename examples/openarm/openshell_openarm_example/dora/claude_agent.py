@@ -19,7 +19,7 @@ limits, and if this process dies the commands stop and the watchdog stops the ro
 
 Environment:
   RSB_TASK              natural language task for Claude (default: a short demo)
-  RSB_CLAUDE_MODEL      model id (default claude-opus-5-5)
+  RSB_CLAUDE_MODEL      model id (default claude-fable-5-2)
   RSB_CLAUDE_EFFORT     low | medium | high | xhigh | max (default high)
   RSB_CLAUDE_MAX_TURNS  (default 30)
   RSB_RESULTS           optional JSON lines log of the session
@@ -257,7 +257,7 @@ def make_tools(robot, log):
 async def run_agent(robot, log):
     server = create_sdk_mcp_server(name=SERVER, version='1.0.0', tools=make_tools(robot, log))
     options = ClaudeAgentOptions(
-        model=os.environ.get('RSB_CLAUDE_MODEL', 'claude-opus-5-5'),
+        model=os.environ.get('RSB_CLAUDE_MODEL', 'claude-fable-5-2'),
         effort=os.environ.get('RSB_CLAUDE_EFFORT', 'high'),
         system_prompt=SYSTEM_PROMPT,
         mcp_servers={SERVER: server},

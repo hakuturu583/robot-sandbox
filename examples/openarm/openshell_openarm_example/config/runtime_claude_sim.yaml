@@ -27,7 +27,7 @@ application:
   network: egress          # Claude API (restrict egress with OpenShell policy in production)
   secret_env: [ANTHROPIC_API_KEY]
   environment:
-    RSB_CLAUDE_MODEL: claude-opus-5-5
+    RSB_CLAUDE_MODEL: claude-fable-5-2
     RSB_CLAUDE_EFFORT: high
     RSB_TASK: >-
       Put the red cube on the red goal with the right arm and the blue cube on the blue

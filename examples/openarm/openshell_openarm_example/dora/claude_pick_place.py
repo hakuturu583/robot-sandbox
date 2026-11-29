@@ -16,7 +16,7 @@ Commands reach the robot only through Dora; joint and speed limits, command vali
 and the watchdog are enforced on the trusted side. Claude cannot reach the simulator's
 services (reset, teleport objects, pause): they are not bridged.
 
-Environment: RSB_TASK, RSB_CLAUDE_MODEL (default claude-opus-5-5), RSB_CLAUDE_EFFORT
+Environment: RSB_TASK, RSB_CLAUDE_MODEL (default claude-fable-5-2), RSB_CLAUDE_EFFORT
 (default high), RSB_CLAUDE_MAX_TURNS (default 60), RSB_RESULTS, ANTHROPIC_API_KEY
 (passed through, never written into the dataflow).
 """
@@ -142,7 +142,7 @@ def make_tools(robot, log):
 async def run_agent(robot, log):
     server = create_sdk_mcp_server(name=SERVER, version='1.0.0', tools=make_tools(robot, log))
     options = ClaudeAgentOptions(
-        model=os.environ.get('RSB_CLAUDE_MODEL', 'claude-opus-5-5'),
+        model=os.environ.get('RSB_CLAUDE_MODEL', 'claude-fable-5-2'),
         effort=os.environ.get('RSB_CLAUDE_EFFORT', 'high'),
         system_prompt=SYSTEM_PROMPT,
         mcp_servers={SERVER: server},
