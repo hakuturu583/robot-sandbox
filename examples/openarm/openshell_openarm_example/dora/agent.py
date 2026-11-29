@@ -10,7 +10,8 @@ following a fixed scenario so that the end-to-end test is reproducible:
   observe -> normal motion -> joint limit violation -> malformed / NaN commands ->
   home -> stop sending (simulated agent/link failure) -> observe SAFE_STOP -> idle
 
-Every step is appended as a JSON line to $RSB_RESULTS (if set).
+Every step is appended as a JSON line to $RSB_RESULTS (if set). Test hooks: see
+RSB_CONTROL_DIR in Agent.__init__.
 """
 
 import json
@@ -40,6 +41,12 @@ class Agent:
         self.phase_start = time.monotonic()
         self.goal_deadline = 0.0
         self.t0 = time.monotonic()
+        # Optional test hooks: wait for <dir>/go before moving; stream HOME afterwards
+        # while <dir>/stream exists (used to test agent crash / link loss).
+        self.control_dir = os.environ.get('RSB_CONTROL_DIR')
+
+    def flag(self, name):
+        return bool(self.control_dir) and os.path.exists(os.path.join(self.control_dir, name))
 
     # ----------------------------------------------------------------- io
     def log(self, event, **kw):
@@ -85,7 +92,9 @@ class Agent:
     def tick(self):
         p = self.phase
         if p == 'observe':
-            if self.positions:
+            if self.positions and self.flag('stream'):
+                self.start_phase('stream', goal_duration=1.0)
+            elif self.positions and (not self.control_dir or self.flag('go')):
                 self.log('observation_received', positions=self.arm())
                 self.start_phase('normal', goal_duration=2.0)
             elif self.elapsed() > 120:
@@ -137,6 +146,11 @@ class Agent:
         elif p == 'done':
             if self.elapsed() < 0.06:
                 self.log('scenario_complete')
+            if self.flag('stream'):
+                self.start_phase('stream', goal_duration=1.0)
+        elif p == 'stream':
+            self.goal_deadline = time.monotonic() + 0.5
+            self.send_goal(HOME, None)
 
 
 def main():

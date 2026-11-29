@@ -143,9 +143,12 @@ class _Peer:
         self.limits = limits            # id -> (max_bytes, TokenBucket) or None
         self.q = on_frame_queue
         self.sock = None
+        self.out = None
         self.lock = threading.Lock()
 
     def attach(self, sock):
+        sock.settimeout(None)  # never changed afterwards (shared by reader and writer)
+        out = queue.Queue(maxsize=64)
         with self.lock:
             if self.sock is not None:
                 try:
@@ -153,29 +156,49 @@ class _Peer:
                 except OSError:
                     pass
             self.sock = sock
+            self.out = out
         threading.Thread(target=self._reader, args=(sock,), daemon=True).start()
+        threading.Thread(target=self._writer, args=(sock, out), daemon=True).start()
 
     def connected(self):
         return self.sock is not None
 
     def send(self, frame: bytes):
+        """Non-blocking for the Dora loop: frames are queued for the writer thread and
+        dropped (counted) when the peer does not keep up."""
         with self.lock:
-            s = self.sock
-        if s is None:
+            out = self.out if self.sock is not None else None
+        if out is None:
             return False
         try:
-            s.settimeout(0.05)
-            s.sendall(frame)
+            out.put_nowait(frame)
             return True
-        except OSError:
-            self._drop(s)
-            self.stats.inc('send_errors')
+        except queue.Full:
+            self.stats.inc('dropped_send_queue_full')
             return False
+
+    def _writer(self, s, out):
+        while True:
+            frame = out.get()
+            if frame is None:
+                return
+            try:
+                s.sendall(frame)
+            except OSError:
+                self.stats.inc('send_errors')
+                self._drop(s)
+                return
 
     def _drop(self, s):
         with self.lock:
             if self.sock is s:
                 self.sock = None
+                if self.out is not None:
+                    try:
+                        self.out.put_nowait(None)
+                    except queue.Full:
+                        pass
+                self.out = None
         try:
             s.close()
         except OSError:
@@ -183,7 +206,6 @@ class _Peer:
 
     def _reader(self, s):
         try:
-            s.settimeout(None)
             while True:
                 msg_id, payload = read_frame(s, self.max_frame)
                 if msg_id not in self.accept_ids:
