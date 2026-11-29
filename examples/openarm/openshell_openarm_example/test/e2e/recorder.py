@@ -29,7 +29,10 @@ def on_stats(msg):
     hw = {s.name[len('command_interface.'):]: s.value for s in msg.statistics
           if s.name.startswith('command_interface.') and not s.name.endswith('.is_limited')
           and not s.name.startswith('command_interface.safety_controller/')}
-    f.write(json.dumps({'t': time.time(), 'hw': hw}) + '\n')
+    ref = {s.name[len('command_interface.safety_controller/'):]: s.value for s in msg.statistics
+           if s.name.startswith('command_interface.safety_controller/')
+           and not s.name.endswith('.is_limited')}
+    f.write(json.dumps({'t': time.time(), 'hw': hw, 'ref': ref}) + '\n')
 
 
 def on_status(msg):
@@ -52,7 +55,8 @@ def on_traj(msg):
 
 
 def on_js(msg):
-    f.write(json.dumps({'js': msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9}) + '\n')
+    f.write(json.dumps({'js': msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9,
+                        'pos': dict(zip(msg.name, msg.position))}) + '\n')
 
 
 node.create_subscription(JointTrajectory, '/arm_controller/joint_trajectory', on_traj, 50)
