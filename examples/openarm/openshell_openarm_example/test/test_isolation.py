@@ -64,9 +64,9 @@ s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect("/run/rsb-link/
 for mid in ("controller_manager", "switch_controller", "_arm_controller_joint_trajectory"):
     s.sendall(link.encode(mid, pa.array([1])))
 # 2) allow-listed id, oversized payload (max_bytes 65536)
-s.sendall(link.encode("joint_trajectory", pa.array([list(range(100000))])))
+s.sendall(link.encode("right_arm_trajectory", pa.array([list(range(100000))])))
 # 3) flood: rate limit (max_rate_hz 100, burst 20)
-f = link.encode("joint_trajectory", pa.array([0]))
+f = link.encode("right_arm_trajectory", pa.array([0]))
 for _ in range(300):
     s.sendall(f)
 time.sleep(0.5)

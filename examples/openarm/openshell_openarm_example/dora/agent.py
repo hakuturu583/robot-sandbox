@@ -3,15 +3,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """Deterministic demo application (runs in the untrusted Application Sandbox).
 
-A stand-in for an AI agent / VLA: it only uses the Dora node API. It receives
-`joint_states` and `safety_status` observations and sends `joint_trajectory` commands,
-following a fixed scenario so that the end-to-end test is reproducible:
+A stand-in for an AI agent / VLA controlling the bimanual OpenArm. It only uses the Dora
+node API: it receives `joint_states` / `safety_status` and sends `left_arm_trajectory` /
+`right_arm_trajectory`. Scenario (slow, one effect per step):
 
-  observe -> normal motion -> joint limit violation -> malformed / NaN commands ->
-  home -> stop sending (simulated agent/link failure) -> observe SAFE_STOP -> idle
+  STEP 1 normal      both arms to a ready pose                 -> executed
+  STEP 2 limit       right elbow beyond its joint limit        -> clamped at the limit
+  STEP 3 velocity    left arm jumps to a new pose in 0.3 s     -> slowed to the speed limit
+  STEP 4 invalid     unknown field / NaN messages              -> discarded, no motion
+  STEP 5 stop        start moving home, then stop sending      -> safe stop, robot freezes
 
-Every step is appended as a JSON line to $RSB_RESULTS (if set). Test hooks: see
-RSB_CONTROL_DIR in Agent.__init__.
+Every step is appended as a JSON line to $RSB_RESULTS (if set). Test hooks: RSB_CONTROL_DIR
+(<dir>/go starts the scenario, <dir>/stream makes the agent stream HOME afterwards).
 """
 
 import json
@@ -23,10 +26,15 @@ from dora import Node
 import pyarrow as pa
 from rsb_dora.schemas import joint_trajectory, now_stamp, SCHEMAS
 
-ARM = [f'openarm_right_joint{i}' for i in range(1, 8)]
+RIGHT = [f'openarm_right_joint{i}' for i in range(1, 8)]
+LEFT = [f'openarm_left_joint{i}' for i in range(1, 8)]
+ARM = RIGHT  # backwards compatible name (tests)
 HOME = [0.0] * 7
-GOAL = [0.3, 0.2, 0.1, 0.4, -0.2, 0.1, 0.3]
-LIMIT_GOAL = [0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.0]   # joint4 lower limit is 0.0
+READY_R = [1.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0]
+READY_L = [-1.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0]
+LIMIT_R = [1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0]   # elbow (joint4) lower limit is 0.0
+JUMP_L = [-2.3, 0.0, 0.0, 0.4, 0.0, 0.0, 0.0]    # left arm up: requested in 0.3 s
+GOAL = READY_R                                   # right arm goal of STEP 1 (tests)
 
 
 class Agent:
@@ -34,22 +42,19 @@ class Agent:
     def __init__(self, node):
         self.node = node
         self.results = os.environ.get('RSB_RESULTS')
+        self.control_dir = os.environ.get('RSB_CONTROL_DIR')
         self.positions = {}
         self.safety = {}
         self.decisions_seen = set()
         self.phase = 'observe'
         self.phase_start = time.monotonic()
-        self.goal_deadline = 0.0
         self.t0 = time.monotonic()
-        # Optional test hooks: wait for <dir>/go before moving; stream HOME afterwards
-        # while <dir>/stream exists (used to test agent crash / link loss).
-        self.control_dir = os.environ.get('RSB_CONTROL_DIR')
+        self.goal = {'right': (HOME, 0.0), 'left': (HOME, 0.0)}   # side -> (pose, deadline)
         self.obs_latency = []
         self.sent = 0
+        self.returned = False
+        self.velocity_result = {}
         self.last_report = time.monotonic()
-
-    def flag(self, name):
-        return bool(self.control_dir) and os.path.exists(os.path.join(self.control_dir, name))
 
     # ----------------------------------------------------------------- io
     def log(self, event, **kw):
@@ -59,27 +64,14 @@ class Agent:
             with open(self.results, 'a') as f:
                 f.write(json.dumps(rec) + '\n')
 
+    def flag(self, name):
+        return bool(self.control_dir) and os.path.exists(os.path.join(self.control_dir, name))
+
     def on_joint_states(self, value):
         msg = value.to_pylist()[0]
         self.positions = dict(zip(msg['name'], msg['position']))
         st = msg['header']['stamp']
         self.obs_latency.append(time.time() - (st['sec'] + st['nanosec'] * 1e-9))
-
-    def bench_tick(self):
-        """RSB_SCENARIO=bench: stream HOME at the tick rate, report observation latency."""
-        self.goal_deadline = time.monotonic() + 0.5
-        self.send_goal(HOME, None)
-        self.sent += 1
-        if time.monotonic() - self.last_report > 5.0 and self.obs_latency:
-            lat = sorted(self.obs_latency)
-            q = lambda p: round(lat[min(len(lat) - 1, int(p * len(lat)))] * 1e3, 3)  # noqa: E731
-            self.log('bench', observations=len(lat), commands_sent=self.sent,
-                     window_s=round(time.monotonic() - self.last_report, 2),
-                     obs_latency_ms={'p50': q(0.5), 'p95': q(0.95), 'p99': q(0.99),
-                                     'max': round(lat[-1] * 1e3, 3)})
-            self.obs_latency = []
-            self.sent = 0
-            self.last_report = time.monotonic()
 
     def on_safety_status(self, value):
         msg = value.to_pylist()[0]
@@ -90,72 +82,56 @@ class Agent:
             if kv.get('safe_stop_latched') == 'true':
                 self.decisions_seen.add('LATCHED')
 
-    def send_goal(self, goal, duration):
-        remaining = max(self.goal_deadline - time.monotonic(), 0.05) if duration is None \
-            else duration
-        self.node.send_output('joint_trajectory', joint_trajectory(ARM, goal, remaining))
+    def set_goal(self, side, pose, seconds):
+        self.goal[side] = (pose, time.monotonic() + seconds)
 
-    def start_phase(self, name, goal_duration=None):
+    def stream(self):
+        """Send both arm goals (fresh stamp, same absolute goal time: agent-like stream)."""
+        for side, names in (('right', RIGHT), ('left', LEFT)):
+            pose, deadline = self.goal[side]
+            remaining = max(deadline - time.monotonic(), 0.05)
+            self.node.send_output(f'{side}_arm_trajectory', joint_trajectory(names, pose, remaining))
+        self.sent += 1
+
+    def arm(self, names=RIGHT):
+        return [self.positions.get(j, float('nan')) for j in names]
+
+    def start_phase(self, name):
         self.phase = name
         self.phase_start = time.monotonic()
-        if goal_duration is not None:
-            self.goal_deadline = self.phase_start + goal_duration
         self.decisions_seen = set()
         self.log('phase_start')
 
     def elapsed(self):
         return time.monotonic() - self.phase_start
 
-    def arm(self):
-        return [self.positions.get(j, float('nan')) for j in ARM]
+    def decisions(self):
+        return sorted(d for d in self.decisions_seen if d)
 
     # ----------------------------------------------------------------- scenario
     def tick(self):
         p = self.phase
         if p == 'observe':
             if self.positions and self.flag('stream'):
-                self.start_phase('stream', goal_duration=1.0)
+                self.start_phase('stream')
             elif self.positions and (not self.control_dir or self.flag('go')):
                 self.log('observation_received', positions=self.arm())
-                self.start_phase('normal', goal_duration=2.0)
+                self.set_goal('right', READY_R, 3.0)
+                self.set_goal('left', READY_L, 3.0)
+                self.start_phase('normal')
             elif self.elapsed() > 120:
                 self.log('error', reason='no observation')
                 self.start_phase('done')
-        elif p == 'normal':
-            self.send_goal(GOAL, None)
-            err = max(abs(a - b) for a, b in zip(self.arm(), GOAL))
-            if err < 0.01 or self.elapsed() > 8.0:
-                self.log('normal_result', reached=err < 0.01, max_error=err, positions=self.arm())
-                self.start_phase('limit', goal_duration=1.0)
-        elif p == 'limit':
-            self.send_goal(LIMIT_GOAL, None)
-            if self.elapsed() > 3.0:
-                self.log('limit_result', joint4=self.positions.get('openarm_right_joint4'),
-                         decisions=sorted(d for d in self.decisions_seen if d))
-                self.start_phase('invalid')
-        elif p == 'invalid':
-            # (a) unknown field -> rejected by the trusted command adapter
-            bad = pa.array([{'header': {'stamp': now_stamp(), 'frame_id': ''},
-                             'joint_names': ARM, 'points': [], 'evil': 1}])
-            self.node.send_output('joint_trajectory', bad)
-            # (b) NaN position -> must never reach the hardware
-            nan_goal = [float('nan')] + HOME[1:]
-            self.node.send_output('joint_trajectory', joint_trajectory(ARM, nan_goal, 1.0))
-            # keep a valid stream going so that the watchdog does not trip in this phase
-            self.goal_deadline = time.monotonic() + 0.5
-            self.send_goal(LIMIT_GOAL, None)
-            if self.elapsed() > 1.5:
-                j1 = self.positions.get('openarm_right_joint1')
-                self.log('invalid_result', joint1=j1, joint1_finite=j1 is not None and
-                         math.isfinite(j1), decisions=sorted(d for d in self.decisions_seen if d))
-                self.start_phase('home', goal_duration=2.0)
-        elif p == 'home':
-            self.send_goal(HOME, None)
-            if self.elapsed() > 3.5:
-                self.log('home_result', positions=self.arm(), latched=self.safety.get(
-                    'safe_stop_latched'))
-                self.start_phase('silence')
-        elif p == 'silence':
+            return
+        if p in ('done',):
+            if self.elapsed() < 0.06:
+                self.log('scenario_complete')
+            if self.flag('stream'):
+                self.set_goal('right', HOME, 2.0)
+                self.set_goal('left', HOME, 2.0)
+                self.start_phase('stream')
+            return
+        if p == 'silence':
             # Simulated agent failure: no more commands. The robot side must stop safely.
             if self.safety.get('safe_stop_latched') == 'true' or 'SAFE_STOP' in self.decisions_seen:
                 self.log('safe_stop_observed', latency_s=round(self.elapsed(), 3),
@@ -164,14 +140,71 @@ class Agent:
             elif self.elapsed() > 10.0:
                 self.log('error', reason='no safe stop observed')
                 self.start_phase('done')
-        elif p == 'done':
-            if self.elapsed() < 0.06:
-                self.log('scenario_complete')
-            if self.flag('stream'):
-                self.start_phase('stream', goal_duration=1.0)
-        elif p == 'stream':
-            self.goal_deadline = time.monotonic() + 0.5
-            self.send_goal(HOME, None)
+            return
+
+        self.stream()
+        if p == 'stream':
+            self.set_goal('right', HOME, 0.5)
+            self.set_goal('left', HOME, 0.5)
+        elif p == 'normal' and self.elapsed() > 4.5:
+            err = max(abs(a - b) for a, b in zip(self.arm(), READY_R))
+            self.log('normal_result', reached=err < 0.01, max_error=err, positions=self.arm())
+            self.set_goal('right', LIMIT_R, 3.0)
+            self.start_phase('limit')
+        elif p == 'limit' and self.elapsed() > 5.0:
+            self.log('limit_result', joint4=self.positions.get('openarm_right_joint4'),
+                     decisions=self.decisions())
+            self.set_goal('right', READY_R, 2.0)
+            self.set_goal('left', JUMP_L, 0.3)
+            self.start_phase('velocity')
+        elif p == 'velocity' and self.elapsed() > 3.5 and not self.returned:
+            self.velocity_result = dict(left=self.arm(LEFT), decisions=self.decisions())
+            self.returned = True
+            self.set_goal('left', READY_L, 2.0)
+        elif p == 'velocity' and self.elapsed() > 6.5:
+            self.log('velocity_result', **self.velocity_result)
+            self.start_phase('invalid')
+        elif p == 'invalid':
+            # Two isolated corrupted messages (a corrupted sender, not a NaN stream: a
+            # persistent NaN stream is escalated to SAFE_STOP, see safety_tests):
+            # (a) unknown field -> rejected by the trusted command adapter
+            # (b) NaN position  -> REJECTed by the SafetyController, never reaches hardware
+            # Each burst lasts 0.3 s (< 0.5 s reject escalation of this configuration).
+            e = self.elapsed()
+            if 0.3 < e < 0.6 or 2.0 < e < 2.3:
+                bad = pa.array([{'header': {'stamp': now_stamp(), 'frame_id': ''},
+                                 'joint_names': RIGHT, 'points': [], 'evil': 1}])
+                self.node.send_output('right_arm_trajectory', bad)
+                nan_goal = [float('nan')] + READY_R[1:]
+                self.node.send_output('right_arm_trajectory',
+                                      joint_trajectory(RIGHT, nan_goal, 1.0))
+            if self.elapsed() > 4.0:
+                j1 = self.positions.get('openarm_right_joint1')
+                self.log('invalid_result', joint1=j1,
+                         joint1_finite=j1 is not None and math.isfinite(j1),
+                         decisions=self.decisions())
+                self.set_goal('right', HOME, 4.0)
+                self.set_goal('left', HOME, 4.0)
+                self.start_phase('stop_motion')
+        elif p == 'stop_motion' and self.elapsed() > 1.3:
+            self.log('home_result', positions=self.arm(), latched=self.safety.get('safe_stop_latched'))
+            self.start_phase('silence')
+
+    def bench_tick(self):
+        """RSB_SCENARIO=bench: stream HOME at the tick rate, report observation latency."""
+        self.set_goal('right', HOME, 0.5)
+        self.set_goal('left', HOME, 0.5)
+        self.stream()
+        if time.monotonic() - self.last_report > 5.0 and self.obs_latency:
+            lat = sorted(self.obs_latency)
+            q = lambda p: round(lat[min(len(lat) - 1, int(p * len(lat)))] * 1e3, 3)  # noqa: E731
+            self.log('bench', observations=len(lat), commands_sent=self.sent,
+                     window_s=round(time.monotonic() - self.last_report, 2),
+                     obs_latency_ms={'p50': q(0.5), 'p95': q(0.95), 'p99': q(0.99),
+                                     'max': round(lat[-1] * 1e3, 3)})
+            self.obs_latency = []
+            self.sent = 0
+            self.last_report = time.monotonic()
 
 
 def main():

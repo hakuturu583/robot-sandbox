@@ -59,7 +59,7 @@ def on_js(msg):
                         'pos': dict(zip(msg.name, msg.position))}) + '\n')
 
 
-node.create_subscription(JointTrajectory, '/arm_controller/joint_trajectory', on_traj, 50)
+node.create_subscription(JointTrajectory, '/right_arm_controller/joint_trajectory', on_traj, 50)
 node.create_subscription(JointState, '/joint_states', on_js, 100)
 end = time.time() + duration
 while time.time() < end:

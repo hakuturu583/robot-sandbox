@@ -27,14 +27,16 @@ def _check(context):
     return [IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'bringup.launch.py')),
         launch_arguments={'use_fake_hardware': 'false',
-                          'can_interface': LaunchConfiguration('can_interface'),
+                          'right_can_interface': LaunchConfiguration('right_can_interface'),
+                          'left_can_interface': LaunchConfiguration('left_can_interface'),
                           'rviz': LaunchConfiguration('rviz')}.items())]
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('confirm_real_hardware', default_value='false'),
-        DeclareLaunchArgument('can_interface', default_value='can0'),
+        DeclareLaunchArgument('right_can_interface', default_value='can0'),
+        DeclareLaunchArgument('left_can_interface', default_value='can1'),
         DeclareLaunchArgument('rviz', default_value='false'),
         OpaqueFunction(function=_check),
     ])

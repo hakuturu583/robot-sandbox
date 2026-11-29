@@ -2,7 +2,7 @@
 
 NVIDIA OpenShell をベースに、AI エージェント / VLA / 一般のロボティクスアプリケーションを
 **安全制約付き**でロボット (実機・シミュレーター) に接続する実行基盤。リファレンスロボットは
-OpenArm v2.0 (mock hardware)。
+OpenArm v2.0 両腕 + ボディ (公式 `default_bimanual`, mock hardware)。
 
 ```
 Application Sandbox (非信頼)            ROS 2 Sandbox (信頼)
@@ -69,7 +69,8 @@ ROS 2 だけで試す場合 / 実機の手順は
 | Dora E2E (Definition of Done の経路) + agent crash / link loss | ✅ container tests |
 | Isolation (DDS, devices, docker.sock, IPC, 非公開 id, rate/size) | ✅ |
 | OpenShell external compute driver | ✅ 実 gateway と交渉・create・delete / ⚠ gateway phase は Ready で安定しない (Supervisor 非搭載) |
-| Agnocast / 実機 / シミュレーター / RViz | 未実施 (理由は test-report) |
+| RViz デモ動画 (両腕, 要求 vs 実際) | ✅ `tools/rviz/record_rviz.py` |
+| Agnocast / 実機 / シミュレーター | 未実施 (理由は test-report) |
 
 詳細: [Architecture](docs/architecture.md) · [Test Report](docs/test-report.md) ·
 [Performance Report](docs/performance-report.md)

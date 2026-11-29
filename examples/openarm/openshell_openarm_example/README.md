@@ -1,12 +1,15 @@
 # openshell_openarm_example
 
-OpenArm v2.0 (right arm + pinch gripper) reference example for the OpenShell Robot Runtime.
+OpenArm v2.0 **bimanual** (body + left/right arm + pinch grippers) reference example for the
+OpenShell Robot Runtime.
 
 * Official description is **included**, not copied (`description/openarm_wrapper.urdf.xacro`
   includes `openarm_description/assets/robot/openarm_v2.0/urdf/openarm_v20.urdf.xacro`,
-  preset `right_arm_with_pinch_gripper`, `use_fake_hardware:=true` → `mock_components/GenericSystem`).
-* `config/controllers.yaml`: JTC (`arm_controller`, `gripper_controller`) chained into
-  `safety_controller`, which exclusively claims position/velocity/effort of all 8 joints.
+  official preset `default_bimanual`, `use_fake_hardware:=true` → `mock_components/GenericSystem`;
+  the body ZED camera needs `zed_description`, pinned in `openarm.repos`).
+* `config/controllers.yaml`: JTCs (`{left,right}_arm_controller`, `{left,right}_gripper_controller`)
+  chained into one `safety_controller`, which exclusively claims position/velocity/effort of all
+  16 joints.
 * `config/runtime.yaml`: OpenShell Robot Runtime configuration (sandboxes, Dora transport).
 * `dora/`: `observation.py` / `command.py` (Dora ROS 2 bridge, trusted side), `agent.py`
   (deterministic demo application, untrusted side), `dataflow.yaml` (generated, robot side).
@@ -18,7 +21,7 @@ Pinned sources: [`../openarm.repos`](../openarm.repos).
 ```bash
 mkdir -p ws/src && cd ws/src
 git clone <this repo> robot-sandbox
-vcs import . < robot-sandbox/examples/openarm/openarm.repos && rm -rf openarm_ros2
+vcs import . < robot-sandbox/examples/openarm/openarm.repos && rm -rf openarm_ros2   # + zed_description
 cd .. && source /opt/ros/jazzy/setup.bash
 colcon build --cmake-args -GNinja
 source install/setup.bash
@@ -32,7 +35,7 @@ Send a trajectory (the watchdog expects a command stream; a single message moves
 until the 500 ms watchdog latches a safe stop):
 
 ```bash
-ros2 topic pub -r 20 /arm_controller/joint_trajectory trajectory_msgs/msg/JointTrajectory \
+ros2 topic pub -r 20 /right_arm_controller/joint_trajectory trajectory_msgs/msg/JointTrajectory \
   "{joint_names: [openarm_right_joint1, openarm_right_joint2, openarm_right_joint3, openarm_right_joint4,
     openarm_right_joint5, openarm_right_joint6, openarm_right_joint7],
     points: [{positions: [0.3, 0.2, 0.1, 0.4, -0.2, 0.1, 0.3], time_from_start: {sec: 2}}]}"
@@ -57,9 +60,10 @@ openshell-robot/target/debug/openshell-robot status $CFG
 openshell-robot/target/debug/openshell-robot down $CFG
 ```
 
-The demo agent: observes joint states → normal motion → joint limit violation (clamped) →
-malformed and NaN commands (rejected) → home → stops sending (simulated failure) →
-observes the SAFE_STOP published by the safety controller.
+The demo agent (both arms): STEP 1 ready pose → STEP 2 right elbow beyond its limit (clamped)
+→ STEP 3 left arm jump in 0.3 s (slowed to 1 rad/s) → STEP 4 corrupted messages (rejected)
+→ STEP 5 stops sending while moving home (watchdog safe stop, robot freezes).
+Video with RViz: `tools/rviz/record_rviz.py` (see `tools/rviz/README.md`).
 
 Automated: `tests/run_e2e.sh` (E2E + isolation), `tests/perf/run_perf.py` (performance).
 
@@ -71,7 +75,8 @@ See [`../../../openshell-robot/README.md`](../../../openshell-robot/README.md) a
 ## 4. Real hardware (NOT tested in this repository)
 
 ```bash
-ros2 launch openshell_openarm_example hardware.launch.py confirm_real_hardware:=true can_interface:=can0
+ros2 launch openshell_openarm_example hardware.launch.py confirm_real_hardware:=true \
+  right_can_interface:=can0 left_can_interface:=can1
 ```
 
 Requires `openarm_hardware` + `openarm_can` (see `openarm.repos`), and before any motion:

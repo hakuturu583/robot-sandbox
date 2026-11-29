@@ -571,7 +571,7 @@ mod tests {
     fn example_is_valid() {
         let c = RuntimeConfig::from_yaml(EXAMPLE).unwrap();
         assert_eq!(c.profile, Profile::Development);
-        assert!(c.transport.commands.contains_key("joint_trajectory"));
+        assert!(c.transport.commands.contains_key("right_arm_trajectory"));
         assert!(!c.external_dds());
     }
 
@@ -629,7 +629,7 @@ mod tests {
         assert!(modified(|c| {
             c.transport
                 .commands
-                .get_mut("joint_trajectory")
+                .get_mut("right_arm_trajectory")
                 .unwrap()
                 .topic = "/safety_controller/reference".into()
         })
@@ -641,7 +641,7 @@ mod tests {
         assert!(modified(|c| c
             .transport
             .commands
-            .get_mut("joint_trajectory")
+            .get_mut("right_arm_trajectory")
             .unwrap()
             .msg_type = "JointTrajectory".into())
         .is_err());

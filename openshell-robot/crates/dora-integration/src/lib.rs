@@ -198,10 +198,10 @@ mod tests {
         let y: serde_yaml::Value = serde_yaml::from_str(&robot_dataflow(&cfg())).unwrap();
         let nodes = y["nodes"].as_sequence().unwrap();
         let cmd = nodes.iter().find(|n| n["id"] == "command").unwrap();
-        assert_eq!(cmd["inputs"]["joint_trajectory"], "link/joint_trajectory");
+        assert_eq!(cmd["inputs"]["right_arm_trajectory"], "link/right_arm_trajectory");
         let link = nodes.iter().find(|n| n["id"] == "link").unwrap();
         assert_eq!(link["inputs"]["joint_states"], "observation/joint_states");
-        assert_eq!(link["outputs"][0], "joint_trajectory");
+        assert_eq!(link["outputs"][1], "right_arm_trajectory");
     }
 
     #[test]
@@ -213,14 +213,14 @@ mod tests {
             .iter()
             .find(|n| n["id"] == "app")
             .unwrap();
-        assert_eq!(app["outputs"].as_sequence().unwrap().len(), 1);
+        assert_eq!(app["outputs"].as_sequence().unwrap().len(), 2);
         assert!(app["inputs"]["safety_status"].is_string());
     }
 
     #[test]
     fn link_policy_allow_lists() {
         let p = link_policy(&cfg());
-        assert_eq!(p["commands"]["joint_trajectory"]["max_bytes"], 65536);
+        assert_eq!(p["commands"]["right_arm_trajectory"]["max_bytes"], 65536);
         assert_eq!(p["observations"].as_array().unwrap().len(), 2);
     }
 

@@ -10,16 +10,18 @@ nodes:
 - id: command
   path: /opt/rsb/ws/install/openshell_openarm_example/lib/openshell_openarm_example/command.py
   inputs:
-    joint_trajectory: link/joint_trajectory
+    left_arm_trajectory: link/left_arm_trajectory
+    right_arm_trajectory: link/right_arm_trajectory
   env:
-    RSB_COMMANDS: '{"joint_trajectory":{"max_rate_hz":100.0,"topic":"/arm_controller/joint_trajectory","type":"trajectory_msgs/msg/JointTrajectory"}}'
+    RSB_COMMANDS: '{"left_arm_trajectory":{"max_rate_hz":100.0,"topic":"/left_arm_controller/joint_trajectory","type":"trajectory_msgs/msg/JointTrajectory"},"right_arm_trajectory":{"max_rate_hz":100.0,"topic":"/right_arm_controller/joint_trajectory","type":"trajectory_msgs/msg/JointTrajectory"}}'
 - id: link
   path: /opt/conda/bin/rsb-link-server
   inputs:
     joint_states: observation/joint_states
     safety_status: observation/safety_status
   outputs:
-  - joint_trajectory
+  - left_arm_trajectory
+  - right_arm_trajectory
   env:
     RSB_LINK_POLICY: /etc/rsb/link_policy.json
     RSB_LINK_SOCKET: /run/rsb-link/link.sock

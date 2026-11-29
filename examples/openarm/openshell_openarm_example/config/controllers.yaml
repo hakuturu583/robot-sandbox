@@ -1,12 +1,12 @@
-# OpenArm v2.0 (right arm + pinch gripper) controllers for the OpenShell Robot Runtime example.
+# OpenArm v2.0 bimanual (body + 2 arms + pinch grippers) for the OpenShell Robot Runtime.
 #
-#   arm_controller / gripper_controller (JointTrajectoryController)
+#   {left,right}_arm_controller / {left,right}_gripper_controller (JointTrajectoryController)
 #        | command_joints: safety_controller/<joint>   (reference interfaces)
 #        v
 #   safety_controller (safety_controllers/SafetyController)  -- exclusively claims ALL
-#        | hardware command interfaces (position, velocity, effort) of the 8 joints
+#        | hardware command interfaces (position, velocity, effort) of the 16 joints
 #        v
-#   mock_components/GenericSystem  or  openarm_hardware/OpenArmHW
+#   mock_components/GenericSystem  or  openarm_hardware/OpenArmHW (2 CAN systems)
 #
 # WARNING: the numbers below are example values for mock hardware, NOT validated safety
 # settings for a physical OpenArm.
@@ -21,7 +21,7 @@ joint_state_broadcaster:
 safety_controller:
   ros__parameters:
     type: safety_controllers/SafetyController
-    joints: [openarm_right_joint1, openarm_right_joint2, openarm_right_joint3, openarm_right_joint4, openarm_right_joint5, openarm_right_joint6, openarm_right_joint7, openarm_right_finger_joint1]
+    joints: [openarm_left_joint1, openarm_left_joint2, openarm_left_joint3, openarm_left_joint4, openarm_left_joint5, openarm_left_joint6, openarm_left_joint7, openarm_left_finger_joint1, openarm_right_joint1, openarm_right_joint2, openarm_right_joint3, openarm_right_joint4, openarm_right_joint5, openarm_right_joint6, openarm_right_joint7, openarm_right_finger_joint1]
     # Claim every command interface of the joints so that no other controller can drive
     # the hardware (velocity / effort) behind the safety controller's back.
     command_interfaces: [position, velocity, effort]
@@ -32,10 +32,34 @@ safety_controller:
       type: safety_controllers/HoldPositionStop
       effort_mode: zero
     ingress:
-      topics: [/arm_controller/joint_trajectory, /gripper_controller/joint_trajectory]
-      types: [trajectory_msgs/msg/JointTrajectory, trajectory_msgs/msg/JointTrajectory]
+      topics: [/left_arm_controller/joint_trajectory, /left_gripper_controller/joint_trajectory, /right_arm_controller/joint_trajectory, /right_gripper_controller/joint_trajectory]
+      types: [trajectory_msgs/msg/JointTrajectory, trajectory_msgs/msg/JointTrajectory, trajectory_msgs/msg/JointTrajectory, trajectory_msgs/msg/JointTrajectory]
     # Standard joint_limits parameters: may only TIGHTEN the URDF limits.
     joint_limits:
+      openarm_left_joint1:
+        has_velocity_limits: true
+        max_velocity: 1.0
+      openarm_left_joint2:
+        has_velocity_limits: true
+        max_velocity: 1.0
+      openarm_left_joint3:
+        has_velocity_limits: true
+        max_velocity: 1.0
+      openarm_left_joint4:
+        has_velocity_limits: true
+        max_velocity: 1.0
+      openarm_left_joint5:
+        has_velocity_limits: true
+        max_velocity: 1.5
+      openarm_left_joint6:
+        has_velocity_limits: true
+        max_velocity: 1.5
+      openarm_left_joint7:
+        has_velocity_limits: true
+        max_velocity: 1.5
+      openarm_left_finger_joint1:
+        has_velocity_limits: true
+        max_velocity: 1.0
       openarm_right_joint1:
         has_velocity_limits: true
         max_velocity: 1.0
@@ -87,7 +111,26 @@ safety_controller:
         params:
           max_position_error: 0.3
 
-arm_controller:
+left_arm_controller:
+  ros__parameters:
+    type: joint_trajectory_controller/JointTrajectoryController
+    joints: [openarm_left_joint1, openarm_left_joint2, openarm_left_joint3, openarm_left_joint4, openarm_left_joint5, openarm_left_joint6, openarm_left_joint7]
+    command_joints: [safety_controller/openarm_left_joint1, safety_controller/openarm_left_joint2, safety_controller/openarm_left_joint3, safety_controller/openarm_left_joint4, safety_controller/openarm_left_joint5, safety_controller/openarm_left_joint6, safety_controller/openarm_left_joint7]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_nonzero_velocity_at_trajectory_end: true
+    allow_partial_joints_goal: false
+
+left_gripper_controller:
+  ros__parameters:
+    type: joint_trajectory_controller/JointTrajectoryController
+    joints: [openarm_left_finger_joint1]
+    command_joints: [safety_controller/openarm_left_finger_joint1]
+    command_interfaces: [position]
+    state_interfaces: [position, velocity]
+    allow_nonzero_velocity_at_trajectory_end: true
+
+right_arm_controller:
   ros__parameters:
     type: joint_trajectory_controller/JointTrajectoryController
     joints: [openarm_right_joint1, openarm_right_joint2, openarm_right_joint3, openarm_right_joint4, openarm_right_joint5, openarm_right_joint6, openarm_right_joint7]
@@ -97,7 +140,7 @@ arm_controller:
     allow_nonzero_velocity_at_trajectory_end: true
     allow_partial_joints_goal: false
 
-gripper_controller:
+right_gripper_controller:
   ros__parameters:
     type: joint_trajectory_controller/JointTrajectoryController
     joints: [openarm_right_finger_joint1]

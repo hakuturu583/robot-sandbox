@@ -11,7 +11,7 @@ import pytest
 import rclpy
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import ARM, FINGER, launch_description, wait_ready  # noqa: E402
+from common import ARM, FINGER, GRIPPER_TRAJ, LEFT_ARM, launch_description, TRAJ, wait_ready  # noqa: E402
 from safety_tests.helpers import SafetyTestClient, stream_goal  # noqa: E402
 
 
@@ -25,8 +25,8 @@ class TestBringup(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         rclpy.init()
-        cls.c = SafetyTestClient(ARM, name='openarm_bringup_test')
-        cls.g = SafetyTestClient(FINGER, traj_topic='/gripper_controller/joint_trajectory',
+        cls.c = SafetyTestClient(ARM, traj_topic=TRAJ, name='openarm_bringup_test')
+        cls.g = SafetyTestClient(FINGER, traj_topic=GRIPPER_TRAJ,
                                  name='openarm_gripper_test')
         wait_ready(cls.c)
 
@@ -39,7 +39,7 @@ class TestBringup(unittest.TestCase):
     def test_01_safety_owns_all_hardware_command_interfaces(self):
         # position, velocity and effort of every joint are claimed by the safety controller:
         # the JTC only writes position references.
-        for j in ARM + FINGER:
+        for j in ARM + FINGER + LEFT_ARM:
             for iface in ('position', 'velocity', 'effort'):
                 self.assertIn(f'{j}/{iface}', self.c.hw_commands)
                 self.assertIn(f'{j}/{iface}', self.c.references)

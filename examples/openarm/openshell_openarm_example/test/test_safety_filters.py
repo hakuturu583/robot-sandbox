@@ -12,7 +12,7 @@ import pytest
 import rclpy
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import ARM, HOME, launch_description, wait_ready  # noqa: E402
+from common import ARM, HOME, launch_description, TRAJ, wait_ready  # noqa: E402
 from safety_tests.helpers import SafetyTestClient, stream_goal  # noqa: E402
 
 J4_MIN = 0.0               # URDF lower limit of openarm_right_joint4
@@ -29,7 +29,7 @@ class TestOpenArmSafety(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         rclpy.init()
-        cls.c = SafetyTestClient(ARM, name='openarm_safety_test')
+        cls.c = SafetyTestClient(ARM, traj_topic=TRAJ, name='openarm_safety_test')
         wait_ready(cls.c)
 
     @classmethod

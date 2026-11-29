@@ -17,12 +17,13 @@ Docker Compose v5.7.1, Rust 1.97.0。RT スケジューリング (SCHED_FIFO) �
 | Python (ROS 2 Sandbox / App) | 3.12.16 |
 | Dora (dora-rs, dora-rs-cli) | 1.1.0 (PyPI) |
 | pyarrow | 26.0.1 (robotics), 21.x (application) |
-| OpenArm description | enactic/openarm_description `1e79f71d7ff9` (2026-11-28), OpenArm v2.0, preset `right_arm_with_pinch_gripper` |
+| OpenArm description | enactic/openarm_description `1e79f71d7ff9` (2026-11-28), OpenArm v2.0, 公式 preset `default_bimanual` (ボディ + 両腕 + pinch gripper + カメラ) |
+| zed_description | stereolabs/zed-ros2-description `22468247c165` (v0.2.0, ソースビルド; default_bimanual のボディ ZED カメラ用) |
 | OpenArm ROS 2 (real HW 用、未ビルド) | enactic/openarm_ros2 `5fd1268ba4b5` (2026-11-19) |
 | OpenShell (gateway / CLI) | NVIDIA/OpenShell `659b45f` (tag `dev`, version `0.1.11-dev.40+g659b45f3b`), `--features openshell-gateway/vendored-z3` でソースビルド |
 | tonic / prost | 0.14 |
 
-OpenArm v2.0 を選択した。単腕 preset は ZED カメラを含まず `zed_description` を必要としない。
+OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 7 + gripper 1)。RoboStack の `ros-jazzy-zed-description` は他パッケージとビルド番号が合わず導入できなかったため、`zed_description` は固定コミットからソースビルドした。
 
 ## 2. 実行コマンドと結果
 
@@ -31,7 +32,7 @@ OpenArm v2.0 を選択した。単腕 preset は ZED カメラを含まず `zed_
 | 1 | colcon (C++ unit + ROS 2 launch tests, mock hardware) | `colcon build --cmake-args -GNinja && colcon test --packages-skip openarm_description && colcon test-result --all` | **66 tests, 0 failures** |
 | 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **24 passed**, clippy clean |
 | 3 | Python link / schemas | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **8 passed** |
-| 4 | Container E2E + Isolation | `tests/run_e2e.sh` | **16 passed** (103 s) |
+| 4 | Container E2E + Isolation | `tests/run_e2e.sh` | **17 passed** (124 s) |
 | 5 | Real OpenShell gateway + driver | `OPENSHELL_BIN=... tests/run_openshell_gateway.sh` | **Partial** (下記) |
 | 6 | Performance | `python3 tests/perf/run_perf.py` | [performance-report.md](performance-report.md) |
 | 7 | Python lint | `flake8 --max-line-length 110 ...` | clean |
@@ -113,7 +114,7 @@ Hardware → JointState → Dora Observation → Application Sandbox` を **コ�
 | OpenArm 実機 | 実機・CAN・E-Stop なし。`hardware.launch.py` は `confirm_real_hardware:=true` なしでは起動拒否 |
 | Agnocast 転送 / ゼロコピー性能 | `/dev/agnocast` (kernel module) をこの環境でロードできない |
 | シミュレーター (MuJoCo / Isaac Sim / Gazebo) | 初期スコープ外の Optional。未実施 |
-| RViz 表示 | ヘッドレス環境、rviz2 未導入。`rviz:=true` 引数と設定ファイルのみ提供 |
+| RViz 表示 (実ディスプレイ) | ヘッドレス環境のため Xvfb + Mesa ソフトウェア描画で RViz2 を実行し録画 (`tools/rviz/`)。実ディスプレイでの表示は未確認 |
 | apt 版 ROS 2 イメージ / GitHub Actions ワークフロー | packages.ros.org 不達のため本環境で未実行 (CI 定義は提供) |
 | OpenShell Supervisor による App Sandbox のポリシー強制 | supervisor/sandbox イメージ (quay.io) 取得不可、統合も未実装 |
 | GPU 割当 | GPU なし。compose 生成 (`deploy.resources.reservations.devices`) は unit test のみ |

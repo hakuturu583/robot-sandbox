@@ -30,7 +30,7 @@ robotics:
     launch:
       package: openshell_openarm_example
       file: mock.launch.py
-    required_controllers: [safety_controller, arm_controller, gripper_controller]
+    required_controllers: [safety_controller, left_arm_controller, right_arm_controller]
     devices: []            # real hardware only, e.g. CAN adapters: given ONLY to this process
     stop_grace_period_s: 10
   launch: []               # additional ROS 2 nodes (perception, planning, ...)
@@ -56,8 +56,13 @@ transport:
       topic: /safety_controller/status
       type: diagnostic_msgs/msg/DiagnosticArray
   commands:
-    joint_trajectory:
-      topic: /arm_controller/joint_trajectory
+    left_arm_trajectory:
+      topic: /left_arm_controller/joint_trajectory
+      type: trajectory_msgs/msg/JointTrajectory
+      max_rate_hz: 100
+      max_bytes: 65536
+    right_arm_trajectory:
+      topic: /right_arm_controller/joint_trajectory
       type: trajectory_msgs/msg/JointTrajectory
       max_rate_hz: 100
       max_bytes: 65536

@@ -1,24 +1,17 @@
 Panels:
   - Class: rviz_common/Displays
     Name: Displays
-    Property Tree Widget:
-      Expanded: ~
-      Splitter Ratio: 0.6
 Visualization Manager:
   Class: ""
   Displays:
     - Class: rviz_default_plugins/Grid
       Name: Grid
       Enabled: true
-      Cell Size: 0.1
-      Plane Cell Count: 14
-      Offset:
-        X: 0
-        Y: -0.12
-        Z: -0.75
-      Color: 160; 160; 170
+      Cell Size: 0.25
+      Plane Cell Count: 16
+      Color: 150; 155; 165
     - Class: rviz_default_plugins/RobotModel
-      Name: Hardware command (after SafetyController)
+      Name: Robot (hardware command after SafetyController)
       Enabled: true
       Alpha: 1
       Description Source: Topic
@@ -27,37 +20,28 @@ Visualization Manager:
       TF Prefix: ""
       Visual Enabled: true
       Collision Enabled: false
-    - Class: rviz_default_plugins/RobotModel
-      Name: Requested by JointTrajectoryController (ghost)
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Requested by AI agent (orange ghost)
       Enabled: true
-      Alpha: 0.45
-      Description Source: Topic
-      Description Topic:
-        Value: /requested/robot_description
-      TF Prefix: requested
-      Visual Enabled: true
-      Collision Enabled: false
+      Topic:
+        Value: /rsb_viz/ghost
   Global Options:
-    Background Color: 62; 67; 78
+    Background Color: 236; 238; 242
     Fixed Frame: world
     Frame Rate: 30
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 1.35
+      Distance: 2.05
       Focal Point:
-        X: 0.05
-        Y: -0.13
-        Z: -0.3
-      Pitch: 0.12
-      Yaw: 1.75
+        X: 0.1
+        Y: 0.05
+        Z: 0.62
+      Pitch: 0.3
+      Yaw: 0.6
       Target Frame: <Fixed Frame>
 Window Geometry:
-  Displays:
-    collapsed: true
-  Hide Left Dock: true
-  Hide Right Dock: true
-  Width: 1600
-  Height: 900
+  Width: 1920
+  Height: 1080
   X: 0
   Y: 0

@@ -50,7 +50,8 @@ def test_startup_order_and_health(stack):
     assert st['robot-bridge'] == ['running', 'healthy']
     assert st['application'][0] == 'running'
     q = stack.query()
-    for c in ('safety_controller', 'arm_controller', 'gripper_controller'):
+    for c in ('safety_controller', 'left_arm_controller', 'right_arm_controller',
+              'left_gripper_controller', 'right_gripper_controller'):
         assert q['controllers'][c] == 'active'
 
 
@@ -63,7 +64,7 @@ def test_normal_command_reaches_hardware(scenario):
     assert ev['reached'], ev
     hw = [r['hw'] for r in scenario['recording'] if 'hw' in r]
     assert hw, 'no introspection data recorded'
-    assert max(h[J1] for h in hw) == pytest.approx(0.3, abs=0.01)
+    assert max(h[J1] for h in hw) == pytest.approx(1.0, abs=0.01)  # READY pose
 
 
 def test_hardware_commands_always_within_limits(scenario):
@@ -84,10 +85,16 @@ def test_limit_violation_is_modified(scenario):
     assert 'MODIFY' in ev['decisions']
 
 
+def test_velocity_jump_is_slowed(scenario):
+    ev = scenario['events']['velocity_result']
+    assert 'MODIFY' in ev['decisions']
+    assert ev['left'][0] == pytest.approx(-2.3, abs=0.02)   # reached, but slowly
+
+
 def test_invalid_commands_rejected(stack, scenario):
     ev = scenario['events']['invalid_result']
     assert ev['joint1_finite']
-    assert "rejected joint_trajectory: unknown field(s) ['evil']" in stack.logs('robot-bridge')
+    assert "rejected right_arm_trajectory: unknown field(s) ['evil']" in stack.logs('robot-bridge')
 
 
 def test_command_interruption_safe_stop(stack, scenario):

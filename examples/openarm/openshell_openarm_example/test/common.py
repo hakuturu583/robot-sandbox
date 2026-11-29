@@ -24,8 +24,14 @@ def launch_description():
     ])
 
 
+LEFT_ARM = [f'openarm_left_joint{i}' for i in range(1, 8)]
+TRAJ = '/right_arm_controller/joint_trajectory'
+GRIPPER_TRAJ = '/right_gripper_controller/joint_trajectory'
+
+
 def wait_ready(client):
     assert client.wait_controllers({
         'joint_state_broadcaster': 'active', 'safety_controller': 'active',
-        'arm_controller': 'active', 'gripper_controller': 'active'}, timeout=90.0)
+        'left_arm_controller': 'active', 'right_arm_controller': 'active',
+        'left_gripper_controller': 'active', 'right_gripper_controller': 'active'}, timeout=90.0)
     assert client.wait_for(lambda: f'{ARM[0]}/position' in client.hw_commands, 15.0)

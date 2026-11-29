@@ -9,7 +9,7 @@ Arrow schema of its ROS type (rsb_dora.schemas.conform); messages with unknown f
 wrong types are rejected. Only the configured command topics can be published: the
 application never chooses a ROS topic name.
 
-RSB_COMMANDS (JSON): {"<input id>": {"topic": "/arm_controller/joint_trajectory",
+RSB_COMMANDS (JSON): {"<input id>": {"topic": "/right_arm_controller/joint_trajectory",
                                      "type": "trajectory_msgs/msg/JointTrajectory"}, ...}
 """
 

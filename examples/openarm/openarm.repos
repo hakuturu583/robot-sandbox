@@ -10,3 +10,7 @@ repositories:
     type: git
     url: https://github.com/enactic/openarm_ros2.git
     version: 5fd1268ba4b50758c90affbc36f847e8178c141f   # 2026-11-19 (real hardware only, not built here)
+  zed_description:   # needed by the default_bimanual preset (body ZED camera), URDF/meshes only
+    type: git
+    url: https://github.com/stereolabs/zed-ros2-description.git
+    version: 22468247c1653d08a1e213809f3e9ce76291487d   # 2026-10-07, v0.2.0
