@@ -57,6 +57,12 @@ class TestWatchdog(unittest.TestCase):
         stream_goal(c, [0.3, 0.1], seconds=1.5, duration=1.0)
         self.assertAlmostEqual(c.pos('joint1'), 0.3, places=2)
         self.assertFalse(c.latched())
+        # Execution feedback references the external command being executed.
+        last = c.safety_status[-1]
+        self.assertTrue(last.has_command)
+        self.assertGreater(last.command_stamp.sec, 0)
+        self.assertGreater(last.command_sequence, 0)
+        self.assertLess(last.command_age, 0.2)
 
     def test_02_command_interruption_triggers_safe_stop(self):
         c = self.c

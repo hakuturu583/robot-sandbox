@@ -7,7 +7,7 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 set(DEPS controller_interface diagnostic_msgs filters hardware_interface pluginlib rclcpp
-  rclcpp_lifecycle realtime_tools safety_interfaces safety_model std_srvs)
+  rclcpp_lifecycle realtime_tools safety_interfaces safety_model safety_msgs std_srvs)
 foreach(d IN ITEMS ${DEPS})
   find_package(${d} REQUIRED)
 endforeach()
@@ -32,7 +32,8 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   rclcpp_lifecycle::rclcpp_lifecycle
   realtime_tools::realtime_tools
   ${diagnostic_msgs_TARGETS}
-  ${std_srvs_TARGETS})
+  ${std_srvs_TARGETS}
+  ${safety_msgs_TARGETS})
 
 pluginlib_export_plugin_description_file(controller_interface safety_controllers.xml)
 pluginlib_export_plugin_description_file(safety_controllers safe_stop_strategies.xml)

@@ -67,8 +67,18 @@ pub fn link_policy(cfg: &RuntimeConfig) -> serde_json::Value {
         "version": 1,
         "max_frame_bytes": cfg.transport.link.max_frame_bytes,
         "commands": commands,
-        "observations": cfg.transport.observations.keys().collect::<Vec<_>>(),
+        "observations": observation_ids(cfg),
+        "command_ack": cfg.transport.feedback.command_ack,
     })
+}
+
+/// Ids the robot side sends to the application: configured observations + command_ack.
+pub fn observation_ids(cfg: &RuntimeConfig) -> Vec<String> {
+    let mut ids: Vec<String> = cfg.transport.observations.keys().cloned().collect();
+    if cfg.transport.feedback.command_ack && !cfg.transport.commands.is_empty() {
+        ids.push(robot_config::COMMAND_ACK_ID.to_string());
+    }
+    ids
 }
 
 fn topics_json(map: &BTreeMap<String, robot_config::Topic>) -> String {
@@ -78,6 +88,9 @@ fn topics_json(map: &BTreeMap<String, robot_config::Topic>) -> String {
             let mut v = json!({"topic": t.topic, "type": t.msg_type});
             if let Some(r) = t.max_rate_hz {
                 v["max_rate_hz"] = json!(r);
+            }
+            if !t.joints.is_empty() {
+                v["joints"] = json!(t.joints);
             }
             (id.clone(), v)
         })
@@ -123,7 +136,11 @@ pub fn robot_dataflow(cfg: &RuntimeConfig) -> String {
                 .keys()
                 .map(|k| (k.clone(), format!("link/{k}")))
                 .collect(),
-            outputs: vec![],
+            outputs: if t.feedback.command_ack {
+                vec!["ack".into()]
+            } else {
+                vec![]
+            },
             env: BTreeMap::from([("RSB_COMMANDS".to_string(), topics_json(&t.commands))]),
         });
     }
@@ -131,11 +148,17 @@ pub fn robot_dataflow(cfg: &RuntimeConfig) -> String {
         id: "link".into(),
         path: cfg.robotics.dora_nodes.link_server.clone(),
         args: None,
-        inputs: t
-            .observations
-            .keys()
-            .map(|k| (k.clone(), format!("observation/{k}")))
-            .collect(),
+        inputs: {
+            let mut i: BTreeMap<String, String> = t
+                .observations
+                .keys()
+                .map(|k| (k.clone(), format!("observation/{k}")))
+                .collect();
+            if t.feedback.command_ack && !t.commands.is_empty() {
+                i.insert(robot_config::COMMAND_ACK_ID.into(), "command/ack".into());
+            }
+            i
+        },
         outputs: t.commands.keys().cloned().collect(),
         env: link_env("/tmp/rsb-link-server-stats.json"),
     });
@@ -145,9 +168,9 @@ pub fn robot_dataflow(cfg: &RuntimeConfig) -> String {
 /// Application Sandbox (untrusted) dataflow.
 pub fn app_dataflow(cfg: &RuntimeConfig) -> String {
     let t = &cfg.transport;
-    let mut app_inputs: BTreeMap<String, String> = t
-        .observations
-        .keys()
+    let obs = observation_ids(cfg);
+    let mut app_inputs: BTreeMap<String, String> = obs
+        .iter()
         .map(|k| (k.clone(), format!("link/{k}")))
         .collect();
     app_inputs.insert("tick".into(), "dora/timer/millis/50".into());
@@ -165,7 +188,7 @@ pub fn app_dataflow(cfg: &RuntimeConfig) -> String {
                 .keys()
                 .map(|k| (k.clone(), format!("app/{k}")))
                 .collect(),
-            outputs: t.observations.keys().cloned().collect(),
+            outputs: obs.clone(),
             env: link_env("/tmp/rsb-link-client-stats.json"),
         },
         DfNode {
@@ -198,7 +221,10 @@ mod tests {
         let y: serde_yaml::Value = serde_yaml::from_str(&robot_dataflow(&cfg())).unwrap();
         let nodes = y["nodes"].as_sequence().unwrap();
         let cmd = nodes.iter().find(|n| n["id"] == "command").unwrap();
-        assert_eq!(cmd["inputs"]["right_arm_trajectory"], "link/right_arm_trajectory");
+        assert_eq!(
+            cmd["inputs"]["right_arm_trajectory"],
+            "link/right_arm_trajectory"
+        );
         let link = nodes.iter().find(|n| n["id"] == "link").unwrap();
         assert_eq!(link["inputs"]["joint_states"], "observation/joint_states");
         assert_eq!(link["outputs"][1], "right_arm_trajectory");
@@ -221,7 +247,29 @@ mod tests {
     fn link_policy_allow_lists() {
         let p = link_policy(&cfg());
         assert_eq!(p["commands"]["right_arm_trajectory"]["max_bytes"], 65536);
-        assert_eq!(p["observations"].as_array().unwrap().len(), 2);
+        assert_eq!(p["observations"].as_array().unwrap().len(), 3);
+        assert!(p["observations"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("command_ack")));
+    }
+
+    #[test]
+    fn command_ack_is_wired_back_to_the_application() {
+        let robot: serde_yaml::Value = serde_yaml::from_str(&robot_dataflow(&cfg())).unwrap();
+        let nodes = robot["nodes"].as_sequence().unwrap();
+        let cmd = nodes.iter().find(|n| n["id"] == "command").unwrap();
+        assert_eq!(cmd["outputs"][0], "ack");
+        let link = nodes.iter().find(|n| n["id"] == "link").unwrap();
+        assert_eq!(link["inputs"]["command_ack"], "command/ack");
+        let app: serde_yaml::Value = serde_yaml::from_str(&app_dataflow(&cfg())).unwrap();
+        let a = app["nodes"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "app")
+            .unwrap();
+        assert_eq!(a["inputs"]["command_ack"], "link/command_ack");
     }
 
     #[test]

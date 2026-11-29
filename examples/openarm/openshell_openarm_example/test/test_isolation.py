@@ -6,8 +6,6 @@ Run with tests/run_e2e.sh. Probes are executed *inside* the application containe
 """
 
 import os
-import socket
-import struct
 import sys
 import time
 
@@ -69,8 +67,17 @@ s.sendall(link.encode("right_arm_trajectory", pa.array([list(range(100000))])))
 f = link.encode("right_arm_trajectory", pa.array([0]))
 for _ in range(300):
     s.sendall(f)
-time.sleep(0.5)
-print("sent")
+# link-level rejections are acknowledged back to the sender
+s.settimeout(0.5)
+acks = []
+try:
+    while len(acks) < 50:
+        mid, payload = link.read_frame(s, 1 << 22)
+        if mid == "command_ack":
+            acks.append(link.decode_payload(payload).to_pylist()[0])
+except (OSError, ValueError, ConnectionError):
+    pass
+print("ACKS", json.dumps(sorted({(a["stage"], a["reason"].split(":")[0]) for a in acks})))
 '''
 
 
@@ -143,7 +150,10 @@ def test_link_drops_unexposed_ids_oversize_and_floods(stack):
         return json.loads(r.stdout) if r.returncode == 0 and r.stdout else {}
     time.sleep(2.0)
     before = stats()
-    app(stack, 'python3', '-', input=PROBE_LINK, timeout=60)
+    out = app(stack, 'python3', '-', input=PROBE_LINK, timeout=60).stdout
+    acks = [ln for ln in out.splitlines() if ln.startswith('ACKS')][0]
+    assert '"unknown_id"' in acks, acks          # the sender learns why it was dropped
+    assert '"link"' in acks
     time.sleep(2.0)
     after = stats()
     d = {k: after.get(k, 0) - before.get(k, 0) for k in after}

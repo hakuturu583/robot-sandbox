@@ -14,6 +14,7 @@ import time
 from builtin_interfaces.msg import Duration
 from controller_manager_msgs.srv import ListControllers, SwitchController
 from diagnostic_msgs.msg import DiagnosticArray
+from safety_msgs.msg import SafetyStatus
 from pal_statistics_msgs.msg import Statistics
 import rclpy
 from rclpy.node import Node
@@ -43,6 +44,9 @@ class SafetyTestClient(Node):
             Statistics, '/controller_manager/introspection_data/full', self._on_stats,
             QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT))
         self.create_subscription(DiagnosticArray, f'/{safety}/status', self._on_status, 10)
+        self.safety_status = []
+        self.create_subscription(SafetyStatus, f'/{safety}/safety_status',
+                                 lambda m: self.safety_status.append(m), 50)
         qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
         self.traj_pub = self.create_publisher(JointTrajectory, traj_topic, qos)
         self.fwd_pub = self.create_publisher(Float64MultiArray, '/forward_controller/commands', qos)

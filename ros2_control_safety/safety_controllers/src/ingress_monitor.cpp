@@ -116,7 +116,8 @@ void IngressMonitor::read(safety_interfaces::IngressInfo & out) const
   out.sequence = seq;
   out.has_command = seq > 0;
   out.receipt_time = static_cast<double>(receipt_ns_.load(std::memory_order_relaxed)) * 1e-9;
-  out.stamp_time = static_cast<double>(stamp_ns_.load(std::memory_order_relaxed)) * 1e-9;
+  out.stamp_ns = stamp_ns_.load(std::memory_order_relaxed);
+  out.stamp_time = static_cast<double>(out.stamp_ns) * 1e-9;
 }
 
 }  // namespace safety_controllers

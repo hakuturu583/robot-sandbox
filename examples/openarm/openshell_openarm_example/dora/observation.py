@@ -31,8 +31,9 @@ def bridge_type(ros_type):
 def main():
     spec = json.loads(os.environ['RSB_OBSERVATIONS'])
     node = Node()  # create the Dora node before the ROS 2 context (Dora recommendation)
-    ros_paths = [p for p in os.environ.get('AMENT_PREFIX_PATH', '').split(':') if p][-1:]
-    ctx = Ros2Context(ros_paths=[os.path.join(p, 'share') for p in ros_paths] or None)
+    # All prefixes: workspace packages (e.g. safety_msgs) + the ROS 2 installation.
+    prefixes = [p for p in os.environ.get('AMENT_PREFIX_PATH', '').split(':') if p]
+    ctx = Ros2Context(ros_paths=[os.path.join(p, 'share') for p in prefixes] or None)
     ros = ctx.new_node('rsb_observation', '/rsb_dora', Ros2NodeOptions(rosout=False))
     q = queue.Queue(maxsize=1024)
 

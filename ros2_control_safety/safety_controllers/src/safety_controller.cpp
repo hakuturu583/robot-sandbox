@@ -79,6 +79,7 @@ CallbackReturn SafetyController::on_init()
     auto_declare<bool>("latch_safe_stop", true);
     auto_declare<double>("reject_hold_tolerance", 0.0);
     auto_declare<double>("diagnostics_rate", 10.0);
+    auto_declare<double>("status_rate", 10.0);
     auto_declare<double>("overrun_tolerance", 0.5);
     auto_declare<bool>("safe_stop_on_overrun", false);
     auto_declare<bool>("verify_model_limits", true);
@@ -105,6 +106,7 @@ bool SafetyController::read_params(std::string & error)
   p.latch_safe_stop = n->get_parameter("latch_safe_stop").as_bool();
   p.reject_hold_tolerance = n->get_parameter("reject_hold_tolerance").as_double();
   p.diagnostics_rate = n->get_parameter("diagnostics_rate").as_double();
+  p.status_rate = n->get_parameter("status_rate").as_double();
   p.overrun_tolerance = n->get_parameter("overrun_tolerance").as_double();
   p.safe_stop_on_overrun = n->get_parameter("safe_stop_on_overrun").as_bool();
   p.verify_model_limits = n->get_parameter("verify_model_limits").as_bool();
@@ -136,6 +138,7 @@ bool SafetyController::read_params(std::string & error)
   }
   if (p.max_consecutive_rejects < 0) {error = "max_consecutive_rejects must be >= 0"; return false;}
   if (!(p.diagnostics_rate >= 0.0)) {error = "diagnostics_rate must be >= 0"; return false;}
+  if (!(p.status_rate >= 0.0)) {error = "status_rate must be >= 0"; return false;}
   if (!(p.overrun_tolerance > 0.0)) {error = "overrun_tolerance must be > 0"; return false;}
   if (topics.size() != types.size() || (!stamped.empty() && stamped.size() != topics.size())) {
     error = "ingress.topics, ingress.types (and ingress.stamped if given) must have equal size";
@@ -213,6 +216,13 @@ CallbackReturn SafetyController::on_configure(const rclcpp_lifecycle::State &)
   diag_every_ = params_.diagnostics_rate > 0.0 ?
     std::max<uint64_t>(1, static_cast<uint64_t>(std::llround(
       (1.0 / frame_.nominal_period) / params_.diagnostics_rate))) : 0;
+  status_every_ = params_.status_rate > 0.0 ?
+    std::max<uint64_t>(1, static_cast<uint64_t>(std::llround(
+      (1.0 / frame_.nominal_period) / params_.status_rate))) : 0;
+  report_channel_ = 0;
+  for (size_t k = 0; k < params_.command_interfaces.size(); ++k) {
+    if (params_.command_interfaces[k] == "position") {report_channel_ = static_cast<int>(k);}
+  }
 
   if (!chain_.configure(
       "filter_chain", get_node()->get_node_parameters_interface(),
@@ -283,7 +293,11 @@ CallbackReturn SafetyController::on_configure(const rclcpp_lifecycle::State &)
     "~/status", rclcpp::SystemDefaultsQoS());
   diag_pub_ = std::make_unique<DiagPub>(diag_pub_raw_);
   status_pub_ = std::make_unique<DiagPub>(status_pub_raw_);
+  safety_status_raw_ = get_node()->create_publisher<safety_msgs::msg::SafetyStatus>(
+    "~/safety_status", rclcpp::SystemDefaultsQoS());
+  safety_status_pub_ = std::make_unique<StatusPub>(safety_status_raw_);
   init_diagnostics_message();
+  init_status_message();
 
   RCLCPP_INFO(
     logger, "SafetyController configured: %zu joints, %zu command interfaces, %zu filters, "
@@ -314,6 +328,65 @@ void SafetyController::init_diagnostics_message()
     }
   }
   st.message.reserve(64);
+}
+
+void SafetyController::init_status_message()
+{
+  status_msg_.controller = get_node()->get_name();
+  status_msg_.interface = params_.command_interfaces[static_cast<size_t>(report_channel_)];
+  status_msg_.joint_names = params_.joints;
+  status_msg_.requested.assign(params_.joints.size(), kNaN);
+  status_msg_.applied.assign(params_.joints.size(), kNaN);
+  status_msg_.events.reserve(StatusWindow::kMaxEvents);
+  status_msg_.decision_name.reserve(16);
+}
+
+void SafetyController::publish_status(const rclcpp::Time & time)
+{
+  auto & m = status_msg_;
+  const auto & w = status_window_;
+  m.header.stamp = time;
+  m.decision = static_cast<uint8_t>(w.decision);
+  m.decision_name.assign(safety_interfaces::to_string(w.decision));
+  m.safe_stop_latched = latched_;
+  m.has_command = frame_.ingress.has_command;
+  const int64_t stamp_ns = frame_.ingress.stamp_ns;  // exact, for correlation by the app
+  m.command_stamp.sec = static_cast<int32_t>(stamp_ns / 1000000000LL);
+  m.command_stamp.nanosec = static_cast<uint32_t>(stamp_ns % 1000000000LL);
+  m.command_sequence = frame_.ingress.sequence;
+  m.command_age = frame_.ingress.has_command ? frame_.time - frame_.ingress.receipt_time : -1.0;
+  m.window_duration = frame_.time - w.start;
+  m.cycles = w.cycles;
+  m.modify_cycles = w.modify_cycles;
+  m.reject_cycles = w.reject_cycles;
+  m.safe_stop_cycles = w.safe_stop_cycles;
+  m.events.resize(w.num_events);
+  for (size_t i = 0; i < w.num_events; ++i) {
+    const auto & e = w.events[i];
+    auto & o = m.events[i];
+    o.decision = static_cast<uint8_t>(e.decision);
+    o.code = static_cast<uint16_t>(e.code);
+    o.code_name.assign(safety_interfaces::to_string(e.code));
+    if (e.joint >= 0 && static_cast<size_t>(e.joint) < params_.joints.size()) {
+      o.joint.assign(params_.joints[static_cast<size_t>(e.joint)]);
+      o.interface.assign(m.interface);
+    } else {
+      o.joint.clear();
+      o.interface.clear();
+    }
+    o.requested = e.requested;
+    o.applied = e.applied;
+    o.count = e.count;
+  }
+  const auto & ch = frame_.commands[static_cast<size_t>(report_channel_)];
+  for (size_t j = 0; j < params_.joints.size(); ++j) {
+    m.requested[j] = ch.reference[j];
+    m.applied[j] = ch.previous[j];
+  }
+  if (safety_status_pub_) {std::ignore = safety_status_pub_->try_publish(m);}
+  published_decision_ = w.decision;
+  last_status_cycle_ = cycles_;
+  status_window_.reset(frame_.time);
 }
 
 void SafetyController::read_state()
@@ -374,10 +447,12 @@ CallbackReturn SafetyController::on_activate(const rclcpp_lifecycle::State &)
   in_safe_stop_ = false;
   consecutive_rejects_ = 0;
   last_decision_ = Decision::ALLOW;
-  last_event_ = EventCode::NONE;
   cycles_ = count_modify_ = count_reject_ = count_safe_stop_ = overruns_ = write_failures_ = 0;
   update_timing_.reset();
   period_timing_.reset();
+  status_window_.reset(get_node()->now().seconds());
+  diag_window_.reset(get_node()->now().seconds());
+  published_decision_ = Decision::ALLOW;
   for (size_t i = 0; i < chain_.size(); ++i) {chain_.timing(i).reset();}
   chain_.reset();
   ingress_.clear_history();
@@ -427,6 +502,8 @@ CallbackReturn SafetyController::on_cleanup(const rclcpp_lifecycle::State &)
   reset_srv_.reset();
   diag_pub_.reset();
   status_pub_.reset();
+  safety_status_pub_.reset();
+  safety_status_raw_.reset();
   diag_pub_raw_.reset();
   status_pub_raw_.reset();
   stop_strategy_.reset();
@@ -617,15 +694,8 @@ controller_interface::return_type SafetyController::update_and_write_commands(
     default: break;
   }
   last_decision_ = d;
-  if (frame_.status.num_events > 0) {
-    // Report the most severe event of the cycle.
-    size_t best = 0;
-    for (size_t i = 1; i < frame_.status.num_events; ++i) {
-      if (frame_.status.events[i].decision > frame_.status.events[best].decision) {best = i;}
-    }
-    last_event_ = frame_.status.events[best].code;
-    last_event_joint_ = frame_.status.events[best].joint_index;
-  }
+  status_window_.add_cycle(frame_, report_channel_);
+  diag_window_.add_cycle(frame_, report_channel_);
 
   update_timing_.record(
     std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now() - t0).count());
@@ -633,6 +703,13 @@ controller_interface::return_type SafetyController::update_and_write_commands(
   if (diag_every_ > 0 && (cycles_ % diag_every_) == 0) {
     diag_msg_.header.stamp = time;
     publish_diagnostics();
+  }
+  // Structured status: periodically, and immediately (next cycle at the latest) when the
+  // decision becomes more severe than what was last published (REJECT / SAFE_STOP).
+  const bool escalated = status_window_.decision > published_decision_ &&
+    status_window_.decision >= Decision::REJECT && cycles_ > last_status_cycle_ + 1;
+  if ((status_every_ > 0 && (cycles_ % status_every_) == 0) || escalated) {
+    publish_status(time);
   }
   return controller_interface::return_type::OK;
 }
@@ -648,8 +725,16 @@ void SafetyController::publish_diagnostics()
   auto & v = st.values;
   v[K_DECISION].value.assign(safety_interfaces::to_string(last_decision_));
   v[K_LATCHED].value.assign(latched_ ? "true" : "false");
-  v[K_LAST_EVENT].value.assign(safety_interfaces::to_string(last_event_));
-  set_value(v[K_LAST_EVENT_JOINT].value, "%.0f", last_event_joint_);
+  // Most severe event of this diagnostics window (not sticky).
+  const auto * we = diag_window_.worst();
+  if (latched_ && we == nullptr) {
+    v[K_LAST_EVENT].value.assign("LATCHED");
+  } else {
+    v[K_LAST_EVENT].value.assign(
+      safety_interfaces::to_string(we ? we->code : EventCode::NONE));
+  }
+  set_value(v[K_LAST_EVENT_JOINT].value, "%.0f", we ? static_cast<double>(we->joint) : -1.0);
+  diag_window_.reset(frame_.time);
   set_value(v[K_CYCLES].value, "%.0f", static_cast<double>(cycles_));
   set_value(v[K_MODIFY].value, "%.0f", static_cast<double>(count_modify_));
   set_value(v[K_REJECT].value, "%.0f", static_cast<double>(count_reject_));

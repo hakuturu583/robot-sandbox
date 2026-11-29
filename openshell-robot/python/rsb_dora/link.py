@@ -36,6 +36,8 @@ import time
 
 import pyarrow as pa
 
+from rsb_dora.ack import header_of, make_ack, REJECTED
+
 HEADER = struct.Struct('>IH')
 DEFAULT_MAX_FRAME = 4 * 1024 * 1024
 
@@ -136,8 +138,9 @@ def load_policy():
 class _Peer:
     """Owns the current connection; a reader thread pushes decoded frames to a queue."""
 
-    def __init__(self, stats, max_frame, accept_ids, limits, on_frame_queue):
+    def __init__(self, stats, max_frame, accept_ids, limits, on_frame_queue, ack=False):
         self.stats = stats
+        self.ack = ack                  # send link-level rejections back to the peer
         self.max_frame = max_frame
         self.accept_ids = accept_ids
         self.limits = limits            # id -> (max_bytes, TokenBucket) or None
@@ -204,26 +207,40 @@ class _Peer:
         except OSError:
             pass
 
+    def _reject(self, msg_id, reason, payload):
+        """Count a drop and, if enabled, tell the peer (link-level ack)."""
+        self.stats.inc('dropped_' + reason.split(':')[0])
+        if not self.ack:
+            return
+        header = (0, 0, '')
+        if len(payload) <= 65536:  # small enough to look at the header for correlation
+            try:
+                header = header_of(decode_payload(payload))
+            except Exception:  # noqa: BLE001 - untrusted input
+                pass
+        self.send(encode('command_ack', make_ack(msg_id, 'link', REJECTED, reason, header)))
+        self.stats.inc('acks_sent')
+
     def _reader(self, s):
         try:
             while True:
                 msg_id, payload = read_frame(s, self.max_frame)
                 if msg_id not in self.accept_ids:
-                    self.stats.inc('dropped_unknown_id')
+                    self._reject(msg_id, 'unknown_id: not an allowed command id', payload)
                     continue
                 lim = self.limits.get(msg_id)
                 if lim is not None:
                     max_bytes, bucket = lim
                     if len(payload) > max_bytes:
-                        self.stats.inc('dropped_size')
+                        self._reject(msg_id, f'size: {len(payload)} > {max_bytes} bytes', b'')
                         continue
                     if not bucket.take():
-                        self.stats.inc('dropped_rate')
+                        self._reject(msg_id, 'rate: command rate limit exceeded', payload)
                         continue
                 try:
                     arr = decode_payload(payload)
                 except Exception:  # noqa: BLE001 - untrusted input
-                    self.stats.inc('dropped_decode')
+                    self._reject(msg_id, 'decode: not a valid Arrow message', b'')
                     continue
                 try:
                     self.q.put_nowait((msg_id, arr))
@@ -273,7 +290,8 @@ def server_main():
     limits = {cid: (int(c.get('max_bytes', 65536)), TokenBucket(float(c.get('max_rate_hz', 50))))
               for cid, c in commands.items()}
     q = queue.Queue(maxsize=256)
-    peer = _Peer(stats, int(policy['max_frame_bytes']), set(commands), limits, q)
+    peer = _Peer(stats, int(policy['max_frame_bytes']), set(commands), limits, q,
+                 ack=bool(policy.get('command_ack', False)))
 
     if os.path.exists(path):
         os.unlink(path)

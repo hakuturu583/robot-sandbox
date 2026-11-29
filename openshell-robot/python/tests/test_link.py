@@ -114,3 +114,62 @@ def test_bridge_type_name():
     assert schemas.bridge_type_name('sensor_msgs/msg/JointState') == 'sensor_msgs/JointState'
     with pytest.raises(ValueError):
         schemas.bridge_type_name('nope')
+
+
+# ---------------------------------------------------------------- acks / validation
+from rsb_dora import ack as ackmod  # noqa: E402
+from rsb_dora.validate import validate_joint_trajectory  # noqa: E402
+
+
+def _traj(**over):
+    m = {'header': {'stamp': {'sec': 0, 'nanosec': 0}, 'frame_id': ''},
+         'joint_names': ['a', 'b'],
+         'points': [{'positions': [0.0, 0.1], 'time_from_start': {'sec': 1, 'nanosec': 0}}]}
+    m.update(over)
+    return m
+
+
+def test_validate_joint_trajectory():
+    assert validate_joint_trajectory(_traj(), ('a', 'b')) == ''
+    assert 'unknown joint' in validate_joint_trajectory(_traj(joint_names=['a', 'x']), ('a', 'b'))
+    assert 'missing joint' in validate_joint_trajectory(
+        _traj(joint_names=['a'], points=[{'positions': [0.0],
+                                          'time_from_start': {'sec': 1, 'nanosec': 0}}]), ('a', 'b'))
+    assert 'non-finite' in validate_joint_trajectory(
+        _traj(points=[{'positions': [float('nan'), 0.0], 'time_from_start': {'sec': 1}}]))
+    assert 'values for 2 joints' in validate_joint_trajectory(
+        _traj(points=[{'positions': [0.0], 'time_from_start': {'sec': 1}}]))
+    assert 'strictly increasing' in validate_joint_trajectory(
+        _traj(points=[{'positions': [0, 0], 'time_from_start': {'sec': 1}},
+                      {'positions': [0, 0], 'time_from_start': {'sec': 1}}]))
+    assert 'no trajectory points' in validate_joint_trajectory(_traj(points=[]))
+    assert 'in the past' in validate_joint_trajectory(
+        _traj(header={'stamp': {'sec': 1000, 'nanosec': 0}}), now=2000.0)
+
+
+def test_link_rejections_are_acked_to_the_peer():
+    stats = link.Stats(None)
+    q = queue.Queue()
+    p = link._Peer(stats, 1 << 20, {'cmd'}, {'cmd': (16384, link.TokenBucket(1000, burst=3))}, q,
+                   ack=True)
+    a, b = socket.socketpair()
+    p.attach(b)
+    stamped = schemas.joint_trajectory(['j'], [0.0], 1.0, stamp={'sec': 42, 'nanosec': 7})
+    a.sendall(link.encode('controller_manager', stamped))
+    a.settimeout(2.0)
+    msg_id, payload = link.read_frame(a, 1 << 20)
+    assert msg_id == 'command_ack'
+    ack = link.decode_payload(payload).to_pylist()[0]
+    assert ack['stage'] == 'link' and ack['result'] == 'rejected'
+    assert ack['reason'].startswith('unknown_id')
+    assert ack['id'] == 'controller_manager'
+    assert (ack['stamp_sec'], ack['stamp_nanosec']) == (42, 7)   # correlation with the command
+    assert stats.c['dropped_unknown_id'] == 1
+
+
+def test_header_of_and_make_ack():
+    arr = schemas.joint_trajectory(['j'], [0.0], 1.0, stamp={'sec': 5, 'nanosec': 6})
+    assert ackmod.header_of(arr) == (5, 6, '')
+    assert ackmod.header_of(pa.array([1])) == (0, 0, '')
+    a = ackmod.make_ack('x', 'adapter', 'accepted', '', (5, 6, 'cmd-1')).to_pylist()[0]
+    assert a['frame_id'] == 'cmd-1' and a['result'] == 'accepted'

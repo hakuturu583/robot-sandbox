@@ -176,6 +176,7 @@ struct IngressInfo
   double receipt_time = 0.0;  ///< When the latest command was received by the trusted side.
   double stamp_time = 0.0;    ///< header.stamp of the latest command, 0 if not available.
   uint64_t sequence = 0;      ///< Number of commands received so far.
+  int64_t stamp_ns = 0;       ///< Exact header.stamp [ns] (for correlation; 0 if unknown).
 };
 
 struct SafetyEvent

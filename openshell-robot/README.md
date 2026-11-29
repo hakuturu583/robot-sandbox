@@ -31,6 +31,9 @@ See `examples/openarm/openshell_openarm_example/config/runtime.yaml`. Main secti
 `control` = trusted control process launch / required controllers / devices / resources,
 `launch` = extra ROS 2 nodes, agnocast, realtime), `transport` (Dora observations and
 commands with rate/size limits), `safety` (required controller), `profiles`.
+`transport.feedback.command_ack` (default true) adds the `command_ack` observation: one
+admission ack per command message (link / adapter stage, accepted or rejected + reason,
+correlated by header.stamp/frame_id). Commands may list `joints` for validation.
 Safety *algorithm* settings are deliberately not here: they are in the standard
 ros2_control controller YAML.
 

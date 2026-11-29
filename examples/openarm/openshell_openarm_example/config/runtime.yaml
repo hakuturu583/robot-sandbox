@@ -52,20 +52,27 @@ transport:
       topic: /joint_states
       type: sensor_msgs/msg/JointState
       max_rate_hz: 50
-    safety_status:
-      topic: /safety_controller/status
-      type: diagnostic_msgs/msg/DiagnosticArray
+    safety_status:           # structured execution feedback (safety_msgs/SafetyStatus)
+      topic: /safety_controller/safety_status
+      type: safety_msgs/msg/SafetyStatus
   commands:
     left_arm_trajectory:
       topic: /left_arm_controller/joint_trajectory
       type: trajectory_msgs/msg/JointTrajectory
       max_rate_hz: 100
       max_bytes: 65536
+      joints: [openarm_left_joint1, openarm_left_joint2, openarm_left_joint3, openarm_left_joint4,
+               openarm_left_joint5, openarm_left_joint6, openarm_left_joint7]
     right_arm_trajectory:
       topic: /right_arm_controller/joint_trajectory
       type: trajectory_msgs/msg/JointTrajectory
       max_rate_hz: 100
       max_bytes: 65536
+      joints: [openarm_right_joint1, openarm_right_joint2, openarm_right_joint3, openarm_right_joint4,
+               openarm_right_joint5, openarm_right_joint6, openarm_right_joint7]
+
+  feedback:
+    command_ack: true        # per-message admission result -> observation `command_ack`
 
 safety:
   required: true

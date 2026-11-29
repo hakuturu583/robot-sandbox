@@ -27,7 +27,11 @@ use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
 /// Generated code; module nesting mirrors the proto packages (openshell.<x>.v1).
-#[allow(clippy::doc_lazy_continuation, clippy::doc_overindented_list_items, clippy::large_enum_variant)]
+#[allow(
+    clippy::doc_lazy_continuation,
+    clippy::doc_overindented_list_items,
+    clippy::large_enum_variant
+)]
 pub mod proto {
     pub mod openshell {
         pub mod compute {

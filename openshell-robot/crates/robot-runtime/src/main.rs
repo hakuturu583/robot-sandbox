@@ -55,7 +55,10 @@ enum Cmd {
     },
 }
 
-fn plan(config: &std::path::Path, state_dir: &std::path::Path) -> Result<(RuntimeConfig, robot_runtime::Plan)> {
+fn plan(
+    config: &std::path::Path,
+    state_dir: &std::path::Path,
+) -> Result<(RuntimeConfig, robot_runtime::Plan)> {
     let cfg = RuntimeConfig::load(config)?;
     let dir = state_dir.join(&cfg.name);
     std::fs::create_dir_all(&dir)?;

@@ -29,10 +29,10 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 
 | # | Suite | Command | Result |
 |---|---|---|---|
-| 1 | colcon (C++ unit + ROS 2 launch tests, mock hardware) | `colcon build --cmake-args -GNinja && colcon test --packages-skip openarm_description && colcon test-result --all` | **66 tests, 0 failures** |
-| 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **24 passed**, clippy clean |
-| 3 | Python link / schemas | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **8 passed** |
-| 4 | Container E2E + Isolation | `tests/run_e2e.sh` | **17 passed** (124 s) |
+| 1 | colcon (C++ unit + ROS 2 launch tests, mock hardware) | `colcon build --cmake-args -GNinja && colcon test --packages-skip openarm_description zed_description && colcon test-result --all` | **67 tests, 0 failures** |
+| 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **25 passed**, clippy clean |
+| 3 | Python link / schemas / ack / validation | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **11 passed** |
+| 4 | Container E2E + Isolation | `tests/run_e2e.sh` | **20 passed** (111 s) |
 | 5 | Real OpenShell gateway + driver | `OPENSHELL_BIN=... tests/run_openshell_gateway.sh` | **Partial** (下記) |
 | 6 | Performance | `python3 tests/perf/run_perf.py` | [performance-report.md](performance-report.md) |
 | 7 | Python lint | `flake8 --max-line-length 110 ...` | clean |
@@ -70,6 +70,18 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 | Agent 異常終了 | Trusted Control Process 継続 | ✅ app kill → SAFE_STOP latched、robot-control healthy | e2e test_agent_crash_keeps_trusted_control |
 | Dora 切断 | Watchdog 動作 | ✅ link client kill → SAFE_STOP | e2e test_dora_link_loss_triggers_watchdog |
 | Controller 切替でラッチ解除されない | (追加) | ✅ **バグを発見し修正** | test_05 |
+
+### 2.2.1 AI 側へのフィードバック (追加)
+
+| Test | 結果 |
+|---|---|
+| 正常指令に `command_ack` (accepted) が返る / 拒否 0 | ✅ normal フェーズで 180 件 accepted (e2e) |
+| `safety_status.command_stamp` がアプリの送った指令の stamp と一致 | ✅ (e2e; 初回は double 変換で ns がずれる不具合を発見し、整数 ns で修正) |
+| 関節制限イベントに要求値と適用値 | ✅ joint4: requested < 0, applied = 0.0 (e2e, safety_tests) |
+| 未知フィールド / NaN 指令に理由付き reject ack (stage adapter) | ✅ (e2e) |
+| link で破棄された指令に reject ack (stage link, 理由 unknown_id) | ✅ (isolation, unit) |
+| REJECT 発生時に status が 10 Hz を待たず即時送信 | ✅ (safety_tests test_05) |
+| diagnostics の `last_event` が古い値を保持し続けない | ✅ ウィンドウ単位に変更 |
 
 ### 2.3 Isolation Tests (16.3)
 

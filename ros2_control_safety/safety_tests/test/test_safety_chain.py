@@ -89,6 +89,16 @@ class TestSafetyChain(unittest.TestCase):
         self.assertGreater(c.pos('joint2'), LIMIT_J2 - 1e-3)
         self.assertTrue(any(s.get('decision') == 'MODIFY' for s in c.status_history))
         self.assertFalse(c.latched())
+        # Structured feedback: the event names the joint, the requested and applied value.
+        ev = [e for m in c.safety_status for e in m.events
+              if e.code_name == 'POSITION_LIMIT' and e.joint == 'joint2']
+        self.assertTrue(ev, 'no POSITION_LIMIT event in ~/safety_status')
+        self.assertGreater(ev[-1].requested, LIMIT_J2 + 0.1)
+        self.assertAlmostEqual(ev[-1].applied, LIMIT_J2, places=6)
+        self.assertEqual(ev[-1].interface, 'position')
+        last = c.safety_status[-1]
+        self.assertEqual(list(last.joint_names), JOINTS)
+        self.assertAlmostEqual(last.applied[1], LIMIT_J2, places=6)
         self.go_home()
 
     def test_04_rate_limit(self):
@@ -120,12 +130,18 @@ class TestSafetyChain(unittest.TestCase):
         c.spin_for(0.3)
         before = c.hw('joint1')
         c.status_history.clear()
+        c.safety_status.clear()
         c.send_forward([float('nan'), 0.0])
         self.assertTrue(c.wait_for(lambda: any(
             s.get('decision') in ('REJECT', 'SAFE_STOP') for s in c.status_history), 3.0))
         c.spin_for(0.5)
         self.assertTrue(math.isfinite(c.hw('joint1')), 'NaN reached the hardware')
         self.assertAlmostEqual(c.hw('joint1'), before, places=6)
+        # The REJECT is reported immediately on ~/safety_status (not only at 10 Hz).
+        rej = [m for m in c.safety_status if m.decision_name in ('REJECT', 'SAFE_STOP')]
+        self.assertTrue(rej)
+        self.assertTrue(any(e.code_name == 'NON_FINITE_COMMAND' and e.joint == 'joint1'
+                            for e in rej[0].events))
         # Persistent invalid input escalates to a latched SAFE_STOP.
         self.assertTrue(c.wait_for(lambda: c.latched(), 3.0))
         # A valid command alone does not clear the latch ...

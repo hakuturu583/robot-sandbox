@@ -40,7 +40,9 @@ def scenario(stack):
     stack.flag('go')
     done = stack.wait_event('scenario_complete', timeout=90)
     rec.wait(timeout=60)
-    return {'events': {e['event']: e for e in stack.agent_events()},
+    events = stack.agent_events()
+    return {'events': {e['event']: e for e in events},
+            'feedback': {e['phase']: e for e in events if e['event'] == 'feedback'},
             'recording': stack.recording(), 'done': done}
 
 
@@ -152,3 +154,27 @@ def test_dora_link_loss_triggers_watchdog(stack):
     stack.exec('application', 'python3', '-c', kill)
     assert _wait_latched(stack, 'true', 10), 'no safe stop after Dora link loss'
     assert stack.status()['robot-control'] == ['running', 'healthy']
+
+
+# ----------------------------------------------------------------- feedback to the AI side
+def test_normal_commands_are_acked_and_status_references_them(scenario):
+    fb = scenario['feedback']['normal']
+    assert fb['acks']['accepted'] > 20, fb
+    assert fb['acks']['rejected'] == 0, fb
+    # safety_status carries the stamp of the command being executed = one we sent
+    assert fb['status_matching_our_commands'] > 0, fb
+
+
+def test_limit_event_reports_requested_and_applied(scenario):
+    ev = scenario['events']['limit_result']['limit_event']
+    assert ev is not None, 'no POSITION_LIMIT event for openarm_right_joint4 received'
+    assert ev['requested'] < -0.05          # what the controller asked for
+    assert ev['applied'] == pytest.approx(0.0, abs=1e-9)   # what reached the hardware
+
+
+def test_invalid_commands_are_rejected_with_reasons(scenario):
+    rej = scenario['events']['invalid_result']['rejections']
+    reasons = ' '.join(r[2] for r in rej)
+    assert all(r[0] == 'adapter' and r[1] == 'right_arm_trajectory' for r in rej), rej
+    assert "unknown field(s) ['evil']" in reasons
+    assert 'non-finite' in reasons

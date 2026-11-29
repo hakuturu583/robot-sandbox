@@ -2,24 +2,27 @@
 platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.6.0 -- /usr/local/bin/python3
 rootdir: /home/user/robot-sandbox
 plugins: anyio-4.15.1
-collecting ... collected 17 items
+collecting ... collected 20 items
 
 examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_startup_order_and_health PASSED [  5%]
-examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_observation_reaches_application PASSED [ 11%]
-examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_normal_command_reaches_hardware PASSED [ 17%]
-examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_hardware_commands_always_within_limits PASSED [ 23%]
-examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_limit_violation_is_modified PASSED [ 29%]
-examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_velocity_jump_is_slowed PASSED [ 35%]
-examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_invalid_commands_rejected PASSED [ 41%]
-examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_command_interruption_safe_stop PASSED [ 47%]
-examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_agent_crash_keeps_trusted_control PASSED [ 52%]
-examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_dora_link_loss_triggers_watchdog PASSED [ 58%]
-examples/openarm/openshell_openarm_example/test/test_isolation.py::test_no_route_to_ros2_network PASSED [ 64%]
-examples/openarm/openshell_openarm_example/test/test_isolation.py::test_no_devices_no_capabilities PASSED [ 70%]
-examples/openarm/openshell_openarm_example/test/test_isolation.py::test_no_docker_socket PASSED [ 76%]
-examples/openarm/openshell_openarm_example/test/test_isolation.py::test_read_only_rootfs PASSED [ 82%]
-examples/openarm/openshell_openarm_example/test/test_isolation.py::test_ipc_namespace_separate_from_ros_sandbox PASSED [ 88%]
-examples/openarm/openshell_openarm_example/test/test_isolation.py::test_link_drops_unexposed_ids_oversize_and_floods PASSED [ 94%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_observation_reaches_application PASSED [ 10%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_normal_command_reaches_hardware PASSED [ 15%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_hardware_commands_always_within_limits PASSED [ 20%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_limit_violation_is_modified PASSED [ 25%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_velocity_jump_is_slowed PASSED [ 30%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_invalid_commands_rejected PASSED [ 35%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_command_interruption_safe_stop PASSED [ 40%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_agent_crash_keeps_trusted_control PASSED [ 45%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_dora_link_loss_triggers_watchdog PASSED [ 50%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_normal_commands_are_acked_and_status_references_them PASSED [ 55%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_limit_event_reports_requested_and_applied PASSED [ 60%]
+examples/openarm/openshell_openarm_example/test/test_dora_bridge.py::test_invalid_commands_are_rejected_with_reasons PASSED [ 65%]
+examples/openarm/openshell_openarm_example/test/test_isolation.py::test_no_route_to_ros2_network PASSED [ 70%]
+examples/openarm/openshell_openarm_example/test/test_isolation.py::test_no_devices_no_capabilities PASSED [ 75%]
+examples/openarm/openshell_openarm_example/test/test_isolation.py::test_no_docker_socket PASSED [ 80%]
+examples/openarm/openshell_openarm_example/test/test_isolation.py::test_read_only_rootfs PASSED [ 85%]
+examples/openarm/openshell_openarm_example/test/test_isolation.py::test_ipc_namespace_separate_from_ros_sandbox PASSED [ 90%]
+examples/openarm/openshell_openarm_example/test/test_isolation.py::test_link_drops_unexposed_ids_oversize_and_floods PASSED [ 95%]
 examples/openarm/openshell_openarm_example/test/test_isolation.py::test_controller_manager_not_reachable_from_application PASSED [100%]
 
-======================== 17 passed in 124.34s (0:02:04) ========================
+======================== 20 passed in 111.47s (0:01:51) ========================

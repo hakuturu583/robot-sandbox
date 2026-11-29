@@ -4,13 +4,19 @@
 """Dora -> ROS 2 command node (runs in the trusted ROS 2 Sandbox).
 
 Publishes Dora inputs to the ROS 2 topics listed in RSB_COMMANDS using the standard Dora
-ROS 2 bridge. Every message coming from the application is first conformed to the exact
-Arrow schema of its ROS type (rsb_dora.schemas.conform); messages with unknown fields or
-wrong types are rejected. Only the configured command topics can be published: the
-application never chooses a ROS topic name.
+ROS 2 bridge. Every message coming from the application is
+  1. conformed to the exact Arrow schema of its ROS type (unknown fields / wrong types are
+     rejected),
+  2. validated (JointTrajectory: the checks JointTrajectoryController applies + finite
+     values), and
+  3. acknowledged on the `ack` output (accepted / rejected + reason), which the link
+     forwards to the application as the `command_ack` observation.
+Only the configured command topics can be published: the application never chooses a
+ROS topic name.
 
 RSB_COMMANDS (JSON): {"<input id>": {"topic": "/right_arm_controller/joint_trajectory",
-                                     "type": "trajectory_msgs/msg/JointTrajectory"}, ...}
+                                     "type": "trajectory_msgs/msg/JointTrajectory",
+                                     "joints": [...]}, ...}
 """
 
 import json
@@ -20,22 +26,35 @@ import time
 import warnings
 
 from dora import Node, Ros2Context, Ros2NodeOptions, Ros2QosPolicies
+from rsb_dora.ack import ACCEPTED, header_of, make_ack, REJECTED
 from rsb_dora.schemas import bridge_type_name, conform
+from rsb_dora.validate import validate_joint_trajectory
 
 warnings.filterwarnings('ignore', message='dora-rs ROS2 Bridge is unstable')
+
+
+def ros_paths():
+    prefixes = [p for p in os.environ.get('AMENT_PREFIX_PATH', '').split(':') if p]
+    return [os.path.join(p, 'share') for p in prefixes] or None
 
 
 def main():
     spec = json.loads(os.environ['RSB_COMMANDS'])
     node = Node()
-    ros_paths = [p for p in os.environ.get('AMENT_PREFIX_PATH', '').split(':') if p][-1:]
-    ctx = Ros2Context(ros_paths=[os.path.join(p, 'share') for p in ros_paths] or None)
+    ctx = Ros2Context(ros_paths=ros_paths())
     ros = ctx.new_node('rsb_command', '/rsb_dora', Ros2NodeOptions(rosout=False))
     pubs = {}
     for in_id, s in spec.items():
         qos = Ros2QosPolicies(reliable=True, max_blocking_time=0.1)
         pubs[in_id] = (ros.create_publisher(
-            ros.create_topic(s['topic'], bridge_type_name(s['type']), qos)), s['type'])
+            ros.create_topic(s['topic'], bridge_type_name(s['type']), qos)), s['type'],
+            tuple(s.get('joints') or ()))
+
+    def ack(msg_id, result, reason, header):
+        try:
+            node.send_output('ack', make_ack(msg_id, 'adapter', result, reason, header))
+        except Exception:  # noqa: BLE001 - ack output not wired (feedback disabled)
+            pass
 
     counts = {'published': 0, 'rejected': 0}
     lat, last_report = [], time.monotonic()
@@ -44,16 +63,22 @@ def main():
             break
         if event['type'] != 'INPUT' or event['id'] not in pubs:
             continue
-        pub, ros_type = pubs[event['id']]
+        pub, ros_type, joints = pubs[event['id']]
+        header = header_of(event['value'])
         try:
             msg = conform(event['value'], ros_type)
-            hdr = msg.field('header')[0].as_py() if 'header' in msg.type.names else None
-            if hdr and hdr['stamp']['sec'] > 0:
-                lat.append(time.time() - hdr['stamp']['sec'] - hdr['stamp']['nanosec'] * 1e-9)
+            if ros_type == 'trajectory_msgs/msg/JointTrajectory':
+                reason = validate_joint_trajectory(msg.to_pylist()[0], joints)
+                if reason:
+                    raise ValueError(reason)
+            if header[0] > 0:
+                lat.append(time.time() - header[0] - header[1] * 1e-9)
             pub.publish(msg)
             counts['published'] += 1
+            ack(event['id'], ACCEPTED, '', header)
         except Exception as e:  # noqa: BLE001 - untrusted input, never crash the bridge
             counts['rejected'] += 1
+            ack(event['id'], REJECTED, str(e).splitlines()[0][:200], header)
             print(f'rejected {event["id"]}: {e}', file=sys.stderr, flush=True)
         if lat and time.monotonic() - last_report > 5.0:
             lat.sort()

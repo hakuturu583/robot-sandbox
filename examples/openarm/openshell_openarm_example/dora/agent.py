@@ -4,8 +4,10 @@
 """Deterministic demo application (runs in the untrusted Application Sandbox).
 
 A stand-in for an AI agent / VLA controlling the bimanual OpenArm. It only uses the Dora
-node API: it receives `joint_states` / `safety_status` and sends `left_arm_trajectory` /
-`right_arm_trajectory`. Scenario (slow, one effect per step):
+node API: it receives `joint_states`, `safety_status` (safety_msgs/SafetyStatus: execution
+feedback referencing the executed command's stamp) and `command_ack` (admission result of
+every command it sent) and sends `left_arm_trajectory` / `right_arm_trajectory`.
+Scenario (slow, one effect per step):
 
   STEP 1 normal      both arms to a ready pose                 -> executed
   STEP 2 limit       right elbow beyond its joint limit        -> clamped at the limit
@@ -52,6 +54,11 @@ class Agent:
         self.goal = {'right': (HOME, 0.0), 'left': (HOME, 0.0)}   # side -> (pose, deadline)
         self.obs_latency = []
         self.sent = 0
+        self.acks = {'accepted': 0, 'rejected': 0}
+        self.rejections = []             # (stage, id, reason) of rejected commands
+        self.sent_stamps = set()         # stamps of commands sent in the current phase
+        self.matched_status = 0          # safety_status that referenced one of our commands
+        self.limit_events = []           # (joint, code, requested, applied) seen
         self.returned = False
         self.velocity_result = {}
         self.last_report = time.monotonic()
@@ -74,13 +81,31 @@ class Agent:
         self.obs_latency.append(time.time() - (st['sec'] + st['nanosec'] * 1e-9))
 
     def on_safety_status(self, value):
-        msg = value.to_pylist()[0]
-        if msg['status']:
-            kv = {v['key']: v['value'] for v in msg['status'][0]['values']}
-            self.safety = kv
-            self.decisions_seen.add(kv.get('decision'))
-            if kv.get('safe_stop_latched') == 'true':
-                self.decisions_seen.add('LATCHED')
+        """safety_msgs/SafetyStatus: decision of the window + events with requested and
+        applied values, and the stamp of the command being executed."""
+        m = value.to_pylist()[0]
+        worst = None
+        for e in m.get('events') or []:
+            if e['code_name'] != 'LATCHED' and (worst is None or e['decision'] > worst['decision']):
+                worst = e
+            if e['joint'] and e['code_name'] in ('POSITION_LIMIT', 'VELOCITY_LIMIT'):
+                self.limit_events.append((e['joint'], e['code_name'], e['requested'], e['applied']))
+        latched = bool(m.get('safe_stop_latched'))
+        self.safety = {'decision': m.get('decision_name'),
+                       'safe_stop_latched': 'true' if latched else 'false',
+                       'last_event': (worst or {}).get('code_name', 'LATCHED' if latched else 'NONE')}
+        self.decisions_seen.add(m.get('decision_name'))
+        if latched:
+            self.decisions_seen.add('LATCHED')
+        st = m.get('command_stamp') or {}
+        if (st.get('sec'), st.get('nanosec')) in self.sent_stamps:
+            self.matched_status += 1
+
+    def on_command_ack(self, value):
+        a = value.to_pylist()[0]
+        self.acks[a['result']] = self.acks.get(a['result'], 0) + 1
+        if a['result'] == 'rejected':
+            self.rejections.append((a['stage'], a['id'], a['reason']))
 
     def set_goal(self, side, pose, seconds):
         self.goal[side] = (pose, time.monotonic() + seconds)
@@ -90,16 +115,27 @@ class Agent:
         for side, names in (('right', RIGHT), ('left', LEFT)):
             pose, deadline = self.goal[side]
             remaining = max(deadline - time.monotonic(), 0.05)
-            self.node.send_output(f'{side}_arm_trajectory', joint_trajectory(names, pose, remaining))
+            msg = joint_trajectory(names, pose, remaining)
+            st = msg.to_pylist()[0]['header']['stamp']
+            self.sent_stamps.add((st['sec'], st['nanosec']))
+            self.node.send_output(f'{side}_arm_trajectory', msg)
         self.sent += 1
 
     def arm(self, names=RIGHT):
         return [self.positions.get(j, float('nan')) for j in names]
 
     def start_phase(self, name):
+        if self.phase not in ('observe',) and (self.acks['accepted'] or self.acks['rejected']):
+            self.log('feedback', acks=dict(self.acks), rejections=self.rejections[-5:],
+                     status_matching_our_commands=self.matched_status)
         self.phase = name
         self.phase_start = time.monotonic()
         self.decisions_seen = set()
+        self.acks = {'accepted': 0, 'rejected': 0}
+        self.rejections = []
+        self.sent_stamps = set()
+        self.matched_status = 0
+        self.limit_events = []
         self.log('phase_start')
 
     def elapsed(self):
@@ -152,8 +188,11 @@ class Agent:
             self.set_goal('right', LIMIT_R, 3.0)
             self.start_phase('limit')
         elif p == 'limit' and self.elapsed() > 5.0:
+            ev = [e for e in self.limit_events
+                  if e[0] == 'openarm_right_joint4' and e[1] == 'POSITION_LIMIT']
             self.log('limit_result', joint4=self.positions.get('openarm_right_joint4'),
-                     decisions=self.decisions())
+                     decisions=self.decisions(),
+                     limit_event=({'requested': ev[-1][2], 'applied': ev[-1][3]} if ev else None))
             self.set_goal('right', READY_R, 2.0)
             self.set_goal('left', JUMP_L, 0.3)
             self.start_phase('velocity')
@@ -182,7 +221,7 @@ class Agent:
                 j1 = self.positions.get('openarm_right_joint1')
                 self.log('invalid_result', joint1=j1,
                          joint1_finite=j1 is not None and math.isfinite(j1),
-                         decisions=self.decisions())
+                         decisions=self.decisions(), rejections=self.rejections[-4:])
                 self.set_goal('right', HOME, 4.0)
                 self.set_goal('left', HOME, 4.0)
                 self.start_phase('stop_motion')
@@ -221,6 +260,8 @@ def main():
             agent.on_joint_states(event['value'])
         elif event['id'] == 'safety_status':
             agent.on_safety_status(event['value'])
+        elif event['id'] == 'command_ack':
+            agent.on_command_ack(event['value'])
         elif event['id'] == 'tick' and scenario == 'demo':
             agent.tick()
         elif event['id'] == 'tick' and scenario == 'bench':

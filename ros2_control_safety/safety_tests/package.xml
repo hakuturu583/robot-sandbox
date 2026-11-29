@@ -19,6 +19,7 @@
   <exec_depend>safety_test_assets</exec_depend>
   <test_depend>controller_manager_msgs</test_depend>
   <test_depend>diagnostic_msgs</test_depend>
+  <test_depend>safety_msgs</test_depend>
   <test_depend>launch_testing_ament_cmake</test_depend>
   <test_depend>launch_testing_ros</test_depend>
   <test_depend>sensor_msgs</test_depend>

@@ -60,5 +60,46 @@ TEST(IngressMonitor, RecordAndRead)
   EXPECT_TRUE(info.has_command);
   EXPECT_DOUBLE_EQ(info.receipt_time, 2.0);
   EXPECT_DOUBLE_EQ(info.stamp_time, 1.5);
+  EXPECT_EQ(info.stamp_ns, 1'500'000'000);
   EXPECT_EQ(info.sequence, 1u);
+}
+
+#include "safety_controllers/status_window.hpp"
+
+TEST(StatusWindow, AggregatesAndDeduplicates)
+{
+  using safety_interfaces::Decision;
+  using safety_interfaces::EventCode;
+  safety_interfaces::RobotModel model;
+  model.joints.resize(2);
+  safety_interfaces::SafetyFrame f;
+  safety_interfaces::allocate_frame(f, model, {"position"});
+  safety_controllers::StatusWindow w;
+  w.reset(1.0);
+  for (int i = 0; i < 3; ++i) {
+    f.status.clear();
+    f.commands[0].reference = {0.0, -0.5};   // requested
+    f.commands[0].previous = {0.0, 0.0};     // applied (clamped)
+    f.status.report(Decision::MODIFY, EventCode::POSITION_LIMIT, 1);
+    w.add_cycle(f, 0);
+  }
+  f.status.clear();
+  w.add_cycle(f, 0);
+  f.status.clear();
+  f.status.report(Decision::REJECT, EventCode::NON_FINITE_COMMAND, 0);
+  w.add_cycle(f, 0);
+  EXPECT_EQ(w.cycles, 5u);
+  EXPECT_EQ(w.modify_cycles, 3u);
+  EXPECT_EQ(w.reject_cycles, 1u);
+  EXPECT_EQ(w.decision, Decision::REJECT);
+  ASSERT_EQ(w.num_events, 2u);
+  EXPECT_EQ(w.events[0].code, EventCode::POSITION_LIMIT);
+  EXPECT_EQ(w.events[0].count, 3u);
+  EXPECT_DOUBLE_EQ(w.events[0].requested, -0.5);
+  EXPECT_DOUBLE_EQ(w.events[0].applied, 0.0);
+  ASSERT_NE(w.worst(), nullptr);
+  EXPECT_EQ(w.worst()->code, EventCode::NON_FINITE_COMMAND);
+  w.reset(2.0);
+  EXPECT_EQ(w.num_events, 0u);
+  EXPECT_EQ(w.worst(), nullptr);
 }

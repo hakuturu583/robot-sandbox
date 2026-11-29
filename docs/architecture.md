@@ -184,6 +184,27 @@ runtime.yaml の `transport.observations/commands` で公開トピックと型�
 `trajectory_msgs/JointTrajectory`, `diagnostic_msgs/DiagnosticArray` を直接扱えることを確認済み
 (publish 側は int32 等の厳密型が必要なため `rsb_dora.schemas` で cast)。
 
+### 4.4 アプリへのフィードバック
+
+アプリ (AI 側) は次の 3 つの観測を Dora で受け取る。
+
+| 観測 | 発生源 (信頼側) | 内容 | タイミング |
+|---|---|---|---|
+| `joint_states` | JointStateBroadcaster | 実測の関節状態 | 50 Hz (throttle) |
+| `command_ack` | link server / command アダプタ | 送った **各指令メッセージ** の受付結果: `id`, `stage` (`link`/`adapter`), `result` (`accepted`/`rejected`), `reason`, 指令の `header.stamp` と `frame_id` | 指令ごとに 1 回 |
+| `safety_status` | SafetyController (`~/safety_status`, `safety_msgs/SafetyStatus`) | ウィンドウ中の最も重い判定、ラッチ、**実行中の指令の stamp** (`command_stamp`, 受信時刻の ns 精度) と経過時間、イベント (コード・関節・**要求値と適用値**・回数)、全関節の要求値/適用値 | 10 Hz + REJECT/SAFE_STOP へ悪化した時は次周期で即時 |
+
+* 受付 (admission) と実行 (execution) を分けている。受付 ack は「その指令がロボット側に入ったか」、
+  実行フィードバックは「入った指令が安全コントローラでどう扱われたか」を `command_stamp` で指令に
+  対応付けて返す (SafetyController は指令メッセージ単位ではなく制御周期単位で動作するため)。
+* command アダプタは JointTrajectoryController が拒否する条件 (関節名、点の要素数、時刻の単調増加、
+  終了時刻が過去) と有限値を検査し、ack が「コントローラが受け付ける」ことを意味するようにした。
+  FollowJointTrajectory アクションは使っていない (SafetyController の watchdog / freshness が
+  トピック上の指令受信時刻を使うため)。
+* link で破棄された指令 (未許可 id・サイズ・レート・デコード不能) も、送信者に `stage: link` の
+  ack で理由を返す。
+* 安全停止の解除などの操作は引き続き信頼側のみ (アプリからは不可)。
+
 ## 5. OpenShell Integration
 
 * 既存拡張点 **External Compute Driver** を使用 (OpenShell 本体・proto は無変更。proto は

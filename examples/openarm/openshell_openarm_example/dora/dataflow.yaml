@@ -6,17 +6,20 @@ nodes:
   - joint_states
   - safety_status
   env:
-    RSB_OBSERVATIONS: '{"joint_states":{"max_rate_hz":50.0,"topic":"/joint_states","type":"sensor_msgs/msg/JointState"},"safety_status":{"topic":"/safety_controller/status","type":"diagnostic_msgs/msg/DiagnosticArray"}}'
+    RSB_OBSERVATIONS: '{"joint_states":{"max_rate_hz":50.0,"topic":"/joint_states","type":"sensor_msgs/msg/JointState"},"safety_status":{"topic":"/safety_controller/safety_status","type":"safety_msgs/msg/SafetyStatus"}}'
 - id: command
   path: /opt/rsb/ws/install/openshell_openarm_example/lib/openshell_openarm_example/command.py
   inputs:
     left_arm_trajectory: link/left_arm_trajectory
     right_arm_trajectory: link/right_arm_trajectory
+  outputs:
+  - ack
   env:
-    RSB_COMMANDS: '{"left_arm_trajectory":{"max_rate_hz":100.0,"topic":"/left_arm_controller/joint_trajectory","type":"trajectory_msgs/msg/JointTrajectory"},"right_arm_trajectory":{"max_rate_hz":100.0,"topic":"/right_arm_controller/joint_trajectory","type":"trajectory_msgs/msg/JointTrajectory"}}'
+    RSB_COMMANDS: '{"left_arm_trajectory":{"joints":["openarm_left_joint1","openarm_left_joint2","openarm_left_joint3","openarm_left_joint4","openarm_left_joint5","openarm_left_joint6","openarm_left_joint7"],"max_rate_hz":100.0,"topic":"/left_arm_controller/joint_trajectory","type":"trajectory_msgs/msg/JointTrajectory"},"right_arm_trajectory":{"joints":["openarm_right_joint1","openarm_right_joint2","openarm_right_joint3","openarm_right_joint4","openarm_right_joint5","openarm_right_joint6","openarm_right_joint7"],"max_rate_hz":100.0,"topic":"/right_arm_controller/joint_trajectory","type":"trajectory_msgs/msg/JointTrajectory"}}'
 - id: link
   path: /opt/conda/bin/rsb-link-server
   inputs:
+    command_ack: command/ack
     joint_states: observation/joint_states
     safety_status: observation/safety_status
   outputs:

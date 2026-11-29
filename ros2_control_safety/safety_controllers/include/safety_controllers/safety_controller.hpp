@@ -29,6 +29,8 @@
 #include "safety_controllers/latency_histogram.hpp"
 #include "safety_controllers/safe_stop_strategy.hpp"
 #include "safety_controllers/safety_filter_chain.hpp"
+#include "safety_controllers/status_window.hpp"
+#include "safety_msgs/msg/safety_status.hpp"
 #include "safety_interfaces/safety_frame.hpp"
 #include "std_srvs/srv/trigger.hpp"
 
@@ -78,6 +80,7 @@ private:
     bool latch_safe_stop = true;
     double reject_hold_tolerance = 0.0;  // <= 0: disabled
     double diagnostics_rate = 10.0;
+    double status_rate = 10.0;
     double overrun_tolerance = 0.5;
     bool safe_stop_on_overrun = false;
     bool verify_model_limits = true;
@@ -93,6 +96,8 @@ private:
   void write_commands();
   void publish_diagnostics();
   void init_diagnostics_message();
+  void init_status_message();
+  void publish_status(const rclcpp::Time & time);
 
   Params params_;
   safety_interfaces::RobotModel model_;
@@ -109,13 +114,17 @@ private:
   bool in_safe_stop_ = false;
   int consecutive_rejects_ = 0;
   safety_interfaces::Decision last_decision_ = safety_interfaces::Decision::ALLOW;
-  safety_interfaces::EventCode last_event_ = safety_interfaces::EventCode::NONE;
-  int32_t last_event_joint_ = -1;
   std::atomic<bool> reset_requested_{false};
   uint64_t cycles_ = 0;
   uint64_t count_modify_ = 0, count_reject_ = 0, count_safe_stop_ = 0, overruns_ = 0;
   uint64_t write_failures_ = 0;
   uint64_t diag_every_ = 10;
+  uint64_t status_every_ = 10;
+  int report_channel_ = 0;
+  StatusWindow status_window_;   // structured status (~/safety_status)
+  StatusWindow diag_window_;     // diagnostics (last_event of the window)
+  safety_interfaces::Decision published_decision_ = safety_interfaces::Decision::ALLOW;
+  uint64_t last_status_cycle_ = 0;
   LatencyHistogram update_timing_;
   LatencyHistogram period_timing_;
 
@@ -126,6 +135,10 @@ private:
   std::unique_ptr<DiagPub> diag_pub_;
   std::unique_ptr<DiagPub> status_pub_;
   diagnostic_msgs::msg::DiagnosticArray diag_msg_;
+  using StatusPub = realtime_tools::RealtimePublisher<safety_msgs::msg::SafetyStatus>;
+  rclcpp::Publisher<safety_msgs::msg::SafetyStatus>::SharedPtr safety_status_raw_;
+  std::unique_ptr<StatusPub> safety_status_pub_;
+  safety_msgs::msg::SafetyStatus status_msg_;
 };
 
 }  // namespace safety_controllers

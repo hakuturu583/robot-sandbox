@@ -9,6 +9,7 @@ OpenShell, Dora and Agnocast; usable by any ros2_control user.
 | `safety_model` | Joint limits from URDF + `<ros2_control>` min/max + `joint_limits.<joint>.*` params (tighten only) |
 | `safety_filters` | pluginlib `filters::FilterBase<safety_interfaces::SafetyFrame>` plugins |
 | `safety_controllers` | `safety_controllers/SafetyController` (ChainableControllerInterface), safe stop strategies |
+| `safety_msgs` | `SafetyStatus` / `SafetyEvent`: structured execution feedback |
 | `safety_test_assets` | test URDF, TEST-ONLY raw value injector controller |
 | `safety_tests` | controller_manager + mock hardware integration tests |
 
@@ -62,7 +63,8 @@ Spawn `safety_controller` before the upstream controllers (they need its referen
 | `verify_model_limits` | true | mandatory final check of model limits (position/velocity/effort, position rate) |
 | `ingress.topics/types/stamped` | `[]` | topics whose receipt time / header stamp feed watchdog/freshness |
 | `overrun_tolerance`, `safe_stop_on_overrun` | 0.5, false | control period supervision |
-| `diagnostics_rate` | 10 Hz | `/diagnostics` and `~/status` |
+| `diagnostics_rate` | 10 Hz | `/diagnostics` and `~/status` (DiagnosticArray, `last_event` = most severe event of the window) |
+| `status_rate` | 10 Hz | `~/safety_status` (`safety_msgs/SafetyStatus`): window decision, executed command stamp, events with requested/applied values; also published immediately on escalation to REJECT / SAFE_STOP |
 | `joint_limits.<joint>.*` | — | standard joint_limits params, can only tighten URDF limits |
 
 ## Filters

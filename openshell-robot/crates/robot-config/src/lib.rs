@@ -277,6 +277,10 @@ pub struct Topic {
     pub max_rate_hz: Option<f64>,
     #[serde(default)]
     pub max_bytes: Option<u64>,
+    /// Commands only: joints the target controller expects. The trusted command adapter
+    /// rejects messages naming other joints (as the controller would) with an ack.
+    #[serde(default)]
+    pub joints: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -309,7 +313,31 @@ pub struct Transport {
     pub observations: BTreeMap<String, Topic>,
     #[serde(default)]
     pub commands: BTreeMap<String, Topic>,
+    #[serde(default)]
+    pub feedback: Feedback,
 }
+
+/// Feedback to the application in addition to the configured observations.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feedback {
+    /// Per-message admission result of every command (observation id `command_ack`).
+    #[serde(default = "default_true")]
+    pub command_ack: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for Feedback {
+    fn default() -> Self {
+        Self { command_ack: true }
+    }
+}
+
+/// Reserved observation id for command acknowledgements.
+pub const COMMAND_ACK_ID: &str = "command_ack";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -510,6 +538,11 @@ impl RuntimeConfig {
                         "transport.{kind}.{id}: id must be [A-Za-z0-9_]{{1,64}}"
                     ));
                 }
+                if id == COMMAND_ACK_ID {
+                    e.push(format!(
+                        "transport.{kind}.{id}: '{COMMAND_ACK_ID}' is reserved"
+                    ));
+                }
                 if !ids.insert(id.clone()) {
                     e.push(format!("transport: id '{id}' is used twice"));
                 }
@@ -622,6 +655,7 @@ mod tests {
                     msg_type: "std_msgs/msg/String".into(),
                     max_rate_hz: None,
                     max_bytes: None,
+                    joints: vec![],
                 },
             );
         });
