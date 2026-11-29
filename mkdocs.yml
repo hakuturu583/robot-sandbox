@@ -1,4 +1,5 @@
 site_name: OpenShell Robot Runtime
+site_url: https://hakuturu583.github.io/robot-sandbox/
 site_description: AI エージェント / VLA を安全制約付きでロボットにつなぐ実行基盤
 repo_url: https://github.com/hakuturu583/robot-sandbox
 repo_name: hakuturu583/robot-sandbox
