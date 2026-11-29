@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1.7
+# Application Sandbox image with the Claude Agent SDK (untrusted side).
+# Same base as Dockerfile.application + claude-agent-sdk (bundles the Claude Code CLI).
+#
+# Build from the repository root (after Dockerfile.application):
+#   docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.claude \
+#     -t rsb/openarm-application-claude:latest .
+ARG APPLICATION_IMAGE=rsb/openarm-application:latest
+FROM ${APPLICATION_IMAGE}
+
+ARG CLAUDE_AGENT_SDK_VERSION=0.2.189
+USER root
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export PIP_CERT=/run/secrets/ca_bundle; fi; \
+    pip install --no-cache-dir "claude-agent-sdk==${CLAUDE_AGENT_SDK_VERSION}"
+COPY examples/openarm/openshell_openarm_example/dora/claude_agent.py /opt/rsb/app/claude_agent.py
+RUN chmod 0755 /opt/rsb/app/claude_agent.py
+USER agent

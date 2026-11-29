@@ -31,6 +31,8 @@ See `examples/openarm/openshell_openarm_example/config/runtime.yaml`. Main secti
 `control` = trusted control process launch / required controllers / devices / resources,
 `launch` = extra ROS 2 nodes, agnocast, realtime), `transport` (Dora observations and
 commands with rate/size limits), `safety` (required controller), `profiles`.
+`application.secret_env` lists host variables (e.g. `ANTHROPIC_API_KEY`) passed through to
+the application container by compose; they are never written into generated files.
 `transport.feedback.command_ack` (default true) adds the `command_ack` observation: one
 admission ack per command message (link / adapter stage, accepted or rejected + reason,
 correlated by header.stamp/frame_id). Commands may list `joints` for validation.

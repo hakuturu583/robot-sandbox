@@ -32,7 +32,7 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 | 1 | colcon (C++ unit + ROS 2 launch tests, mock hardware) | `colcon build --cmake-args -GNinja && colcon test --packages-skip openarm_description zed_description && colcon test-result --all` | **67 tests, 0 failures** |
 | 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **25 passed**, clippy clean |
 | 3 | Python link / schemas / ack / validation | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **11 passed** |
-| 4 | Container E2E + Isolation | `tests/run_e2e.sh` | **20 passed** (111 s) |
+| 4 | Container E2E + Isolation + Claude Agent SDK node | `tests/run_e2e.sh` | **24 passed** (162 s) |
 | 5 | Real OpenShell gateway + driver | `OPENSHELL_BIN=... tests/run_openshell_gateway.sh` | **Partial** (下記) |
 | 6 | Performance | `python3 tests/perf/run_perf.py` | [performance-report.md](performance-report.md) |
 | 7 | Python lint | `flake8 --max-line-length 110 ...` | clean |
@@ -82,6 +82,19 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 | link で破棄された指令に reject ack (stage link, 理由 unknown_id) | ✅ (isolation, unit) |
 | REJECT 発生時に status が 10 Hz を待たず即時送信 | ✅ (safety_tests test_05) |
 | diagnostics の `last_event` が古い値を保持し続けない | ✅ ウィンドウ単位に変更 |
+
+### 2.2.2 Claude Agent SDK サンプル (`dora/claude_agent.py`)
+
+`claude-agent-sdk` 0.2.189 (同梱 Claude Code CLI) を Application Sandbox で実行。API キーが無いため、
+`ANTHROPIC_BASE_URL` を **スクリプト化したモック Messages API** (`test/claude_mock/`, 決まった順に
+ツール呼び出しを返すだけ) に向けて統合部分を検証した。**実際の Claude モデルによる計画・実行は未実施**。
+
+| Test | 結果 |
+|---|---|
+| セッションが success で完了 | ✅ |
+| モデルに渡るツールが `mcp__robot__{get_robot_state,move_arm,hold}` のみ (Bash/Read/Write/Web 等なし) | ✅ |
+| `move_arm` 結果: 到達 → `reached` / 可動範囲外 → `limited` + joint4 requested < 0, applied 0.0 / 前の動作のイベントが混ざらない | ✅ |
+| エージェント完了後も保持指令が流れ、安全停止しない・信頼側は健全 | ✅ |
 
 ### 2.3 Isolation Tests (16.3)
 

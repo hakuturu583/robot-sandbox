@@ -67,6 +67,37 @@ Video with RViz: `tools/rviz/record_rviz.py` (see `tools/rviz/README.md`).
 
 Automated: `tests/run_e2e.sh` (E2E + isolation), `tests/perf/run_perf.py` (performance).
 
+## 2b. Claude controls the robot (Claude Agent SDK)
+
+`dora/claude_agent.py` is a Dora node in the Application Sandbox built on the
+[Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk) (`claude-agent-sdk`, formerly
+Claude Code SDK). Claude gets three in-process MCP tools and nothing else (no shell, files
+or web tools: `tools=[]`, `permission_mode="dontAsk"`, `setting_sources=[]`):
+
+| Tool | What Claude gets back |
+|---|---|
+| `get_robot_state` | joint positions of both arms, safety decision/events, recent command acks |
+| `move_arm(arm, positions[7], duration_s)` | `outcome` (`reached` / `limited` / `rejected` / `safe_stop`), final positions, rejection reasons, safety events with requested vs applied values |
+| `hold` | both arms hold their current pose |
+
+The node streams the current goals at 20 Hz over Dora; joint/speed limits, validation and
+the watchdog stay on the trusted side (if the agent process dies, the robot stops).
+
+```bash
+docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.claude \
+  -t rsb/openarm-application-claude:latest .
+export ANTHROPIC_API_KEY=...     # passed through (application.secret_env), never written to files
+CFG=examples/openarm/openshell_openarm_example/config/runtime_claude.yaml
+openshell-robot/target/debug/openshell-robot up $CFG
+docker logs -f rsb-openarm-claude-application-1      # task, Claude's text, tool calls/results
+```
+
+Change the task with `RSB_TASK` (and model / effort with `RSB_CLAUDE_MODEL`,
+`RSB_CLAUDE_EFFORT`) in `runtime_claude.yaml`. The app needs egress to the Claude API
+(`network: egress`); in production restrict egress with an OpenShell network policy.
+`test/test_claude_agent.py` runs the node end to end without credentials against a
+scripted mock of the Messages API (`test/claude_mock/`).
+
 ## 3. Through OpenShell
 
 See [`../../../openshell-robot/README.md`](../../../openshell-robot/README.md) and
