@@ -54,11 +54,24 @@ public:
 
   size_t num_topics() const {return subs_.size();}
 
+  /// Latency (receipt - header stamp) statistics since the last call; lock free.
+  /// Returns {max latency [s], number of commands later than 100 ms, count}.
+  struct LatencyWindow
+  {
+    double max_s = 0.0;
+    uint64_t late = 0;
+    uint64_t count = 0;
+  };
+  LatencyWindow take_latency_window();
+
 private:
   std::vector<std::shared_ptr<rclcpp::GenericSubscription>> subs_;
   std::atomic<int64_t> receipt_ns_{0};
   std::atomic<int64_t> stamp_ns_{0};
   std::atomic<uint64_t> sequence_{0};
+  std::atomic<int64_t> lat_max_ns_{0};
+  std::atomic<uint64_t> lat_late_{0};
+  std::atomic<uint64_t> lat_count_{0};
 };
 
 }  // namespace safety_controllers

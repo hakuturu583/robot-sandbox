@@ -36,13 +36,15 @@ enum DiagKey : size_t
 {
   K_DECISION = 0, K_LATCHED, K_LAST_EVENT, K_LAST_EVENT_JOINT, K_CYCLES, K_MODIFY, K_REJECT,
   K_SAFE_STOP, K_OVERRUNS, K_WRITE_FAIL, K_UPD_P50, K_UPD_P95, K_UPD_P99, K_UPD_MAX, K_UPD_MEAN,
-  K_PER_P99, K_PER_MAX, K_INGRESS_SEQ, K_CMD_AGE, K_NUM_FIXED
+  K_PER_P99, K_PER_MAX, K_INGRESS_SEQ, K_CMD_AGE, K_ING_LAT_MAX, K_ING_LATE, K_ING_COUNT,
+  K_NUM_FIXED
 };
 const char * const kDiagNames[K_NUM_FIXED] = {
   "decision", "safe_stop_latched", "last_event", "last_event_joint", "cycles", "modify_count",
   "reject_count", "safe_stop_count", "cycle_overruns", "command_write_failures",
   "update_p50_us", "update_p95_us", "update_p99_us", "update_max_us", "update_mean_us",
-  "period_p99_us", "period_max_us", "ingress_sequence", "command_age_ms"};
+  "period_p99_us", "period_max_us", "ingress_sequence", "command_age_ms",
+  "ingress_latency_max_ms", "ingress_late_100ms", "ingress_count"};
 
 void set_value(std::string & dst, const char * fmt, double v)
 {
@@ -664,6 +666,13 @@ void SafetyController::publish_diagnostics()
   set_value(v[K_INGRESS_SEQ].value, "%.0f", static_cast<double>(frame_.ingress.sequence));
   set_value(v[K_CMD_AGE].value, "%.1f",
     frame_.ingress.has_command ? (frame_.time - frame_.ingress.receipt_time) * 1e3 : -1.0);
+  {
+    // receipt - header.stamp of external commands since the previous diagnostics message
+    const auto w = ingress_.take_latency_window();
+    set_value(v[K_ING_LAT_MAX].value, "%.1f", w.max_s * 1e3);
+    set_value(v[K_ING_LATE].value, "%.0f", static_cast<double>(w.late));
+    set_value(v[K_ING_COUNT].value, "%.0f", static_cast<double>(w.count));
+  }
   for (size_t i = 0; i < chain_.size(); ++i) {
     auto & h = chain_.timing(i);
     set_value(v[K_NUM_FIXED + 3 * i].value, "%.1f", h.percentile_us(0.99));

@@ -41,10 +41,11 @@ def main():
         while True:
             msg = sub.next()
             if msg is None:
+                time.sleep(0.001)  # next() does not block when idle: avoid a busy loop
                 continue
             now = time.monotonic()
-            if period and now - last < period:
-                continue  # throttle high rate topics
+            if period and now - last < period * 0.9:
+                continue  # throttle high rate topics (10 % jitter tolerance)
             last = now
             try:
                 q.put_nowait((out_id, msg))
@@ -59,12 +60,12 @@ def main():
                          daemon=True).start()
 
     while True:
-        event = node.next(timeout=0.005)
+        event = node.next(timeout=0.002)
         if event is not None and event['type'] == 'STOP':
             break
         while True:
             try:
-                out_id, msg = q.get_nowait()
+                out_id, msg = q.get(timeout=0.002)
             except queue.Empty:
                 break
             node.send_output(out_id, msg)

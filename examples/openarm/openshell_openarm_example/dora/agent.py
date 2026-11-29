@@ -44,6 +44,9 @@ class Agent:
         # Optional test hooks: wait for <dir>/go before moving; stream HOME afterwards
         # while <dir>/stream exists (used to test agent crash / link loss).
         self.control_dir = os.environ.get('RSB_CONTROL_DIR')
+        self.obs_latency = []
+        self.sent = 0
+        self.last_report = time.monotonic()
 
     def flag(self, name):
         return bool(self.control_dir) and os.path.exists(os.path.join(self.control_dir, name))
@@ -59,6 +62,24 @@ class Agent:
     def on_joint_states(self, value):
         msg = value.to_pylist()[0]
         self.positions = dict(zip(msg['name'], msg['position']))
+        st = msg['header']['stamp']
+        self.obs_latency.append(time.time() - (st['sec'] + st['nanosec'] * 1e-9))
+
+    def bench_tick(self):
+        """RSB_SCENARIO=bench: stream HOME at the tick rate, report observation latency."""
+        self.goal_deadline = time.monotonic() + 0.5
+        self.send_goal(HOME, None)
+        self.sent += 1
+        if time.monotonic() - self.last_report > 5.0 and self.obs_latency:
+            lat = sorted(self.obs_latency)
+            q = lambda p: round(lat[min(len(lat) - 1, int(p * len(lat)))] * 1e3, 3)  # noqa: E731
+            self.log('bench', observations=len(lat), commands_sent=self.sent,
+                     window_s=round(time.monotonic() - self.last_report, 2),
+                     obs_latency_ms={'p50': q(0.5), 'p95': q(0.95), 'p99': q(0.99),
+                                     'max': round(lat[-1] * 1e3, 3)})
+            self.obs_latency = []
+            self.sent = 0
+            self.last_report = time.monotonic()
 
     def on_safety_status(self, value):
         msg = value.to_pylist()[0]
@@ -169,6 +190,8 @@ def main():
             agent.on_safety_status(event['value'])
         elif event['id'] == 'tick' and scenario == 'demo':
             agent.tick()
+        elif event['id'] == 'tick' and scenario == 'bench':
+            agent.bench_tick()
 
 
 if __name__ == '__main__':

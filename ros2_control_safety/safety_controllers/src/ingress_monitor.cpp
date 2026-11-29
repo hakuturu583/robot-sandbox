@@ -42,6 +42,13 @@ bool IngressMonitor::parse_stamp(const uint8_t * data, size_t len, int64_t & sta
 
 void IngressMonitor::record(int64_t receipt_ns, int64_t stamp_ns)
 {
+  if (stamp_ns > 0) {
+    const int64_t lat = receipt_ns - stamp_ns;
+    int64_t cur = lat_max_ns_.load(std::memory_order_relaxed);
+    while (lat > cur && !lat_max_ns_.compare_exchange_weak(cur, lat)) {}
+    if (lat > 100'000'000) {lat_late_.fetch_add(1, std::memory_order_relaxed);}
+    lat_count_.fetch_add(1, std::memory_order_relaxed);
+  }
   stamp_ns_.store(stamp_ns, std::memory_order_relaxed);
   receipt_ns_.store(receipt_ns, std::memory_order_relaxed);
   sequence_.fetch_add(1, std::memory_order_release);
@@ -92,6 +99,15 @@ void IngressMonitor::clear_history()
   receipt_ns_.store(0);
   stamp_ns_.store(0);
   sequence_.store(0);
+}
+
+IngressMonitor::LatencyWindow IngressMonitor::take_latency_window()
+{
+  LatencyWindow w;
+  w.max_s = static_cast<double>(lat_max_ns_.exchange(0)) * 1e-9;
+  w.late = lat_late_.exchange(0);
+  w.count = lat_count_.exchange(0);
+  return w;
 }
 
 void IngressMonitor::read(safety_interfaces::IngressInfo & out) const

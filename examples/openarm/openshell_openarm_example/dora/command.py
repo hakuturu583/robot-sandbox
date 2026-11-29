@@ -16,6 +16,7 @@ RSB_COMMANDS (JSON): {"<input id>": {"topic": "/arm_controller/joint_trajectory"
 import json
 import os
 import sys
+import time
 import warnings
 
 from dora import Node, Ros2Context, Ros2NodeOptions, Ros2QosPolicies
@@ -37,6 +38,7 @@ def main():
             ros.create_topic(s['topic'], bridge_type_name(s['type']), qos)), s['type'])
 
     counts = {'published': 0, 'rejected': 0}
+    lat, last_report = [], time.monotonic()
     for event in node:
         if event['type'] == 'STOP':
             break
@@ -44,11 +46,22 @@ def main():
             continue
         pub, ros_type = pubs[event['id']]
         try:
-            pub.publish(conform(event['value'], ros_type))
+            msg = conform(event['value'], ros_type)
+            hdr = msg.field('header')[0].as_py() if 'header' in msg.type.names else None
+            if hdr and hdr['stamp']['sec'] > 0:
+                lat.append(time.time() - hdr['stamp']['sec'] - hdr['stamp']['nanosec'] * 1e-9)
+            pub.publish(msg)
             counts['published'] += 1
         except Exception as e:  # noqa: BLE001 - untrusted input, never crash the bridge
             counts['rejected'] += 1
             print(f'rejected {event["id"]}: {e}', file=sys.stderr, flush=True)
+        if lat and time.monotonic() - last_report > 5.0:
+            lat.sort()
+            q = [round(lat[min(len(lat) - 1, int(p * len(lat)))] * 1e3, 2) for p in (0.5, 0.95, 0.99)]
+            print(json.dumps({'ingress_latency_ms': {'p50': q[0], 'p95': q[1], 'p99': q[2],
+                                                     'max': round(lat[-1] * 1e3, 2), 'n': len(lat)}}),
+                  file=sys.stderr, flush=True)
+            lat, last_report = [], time.monotonic()
     print(f'command node exiting: {counts}', file=sys.stderr, flush=True)
 
 
