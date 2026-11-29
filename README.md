@@ -52,12 +52,12 @@ docker logs -f rsb-openarm-application-1
 openshell-robot/target/debug/openshell-robot down $CFG
 
 # 3. tests
-tests/run_e2e.sh                                    # container E2E + isolation (16 tests)
+tests/run_e2e.sh                                    # container E2E + isolation + samples
 python3 tests/perf/run_perf.py                      # performance -> docs/perf/results.json
 OPENSHELL_BIN=<openshell target/debug> tests/run_openshell_gateway.sh   # real OpenShell gateway
 ```
 
-ROS 2 だけで試す場合 / 実機の手順は
+MuJoCo シミュレーションでのピック&プレース (`config/runtime_sim.yaml`)、ROS 2 だけで試す場合、実機の手順は
 [`examples/openarm/openshell_openarm_example/README.md`](examples/openarm/openshell_openarm_example/README.md)。
 
 ## 状態 (2026-11-29)
@@ -70,6 +70,8 @@ ROS 2 だけで試す場合 / 実機の手順は
 | Isolation (DDS, devices, docker.sock, IPC, 非公開 id, rate/size) | ✅ |
 | OpenShell external compute driver | ✅ 実 gateway と交渉・create・delete / ⚠ gateway phase は Ready で安定しない (Supervisor 非搭載) |
 | RViz デモ動画 (両腕, 要求 vs 実際) | ✅ `tools/rviz/record_rviz.py` |
+| Claude Agent SDK で制御する Dora ノードのサンプル | ✅ `dora/claude_agent.py` (モック API で結合試験、実モデルでは未実行) |
+| MuJoCo シミュレーションでのピック&プレース (両腕, 物体あり) | ✅ `runtime_sim.yaml` (スクリプト) / `runtime_claude_sim.yaml` (Claude, モック API で結合試験) |
 | Agnocast / 実機 / シミュレーター | 未実施 (理由は test-report) |
 
 詳細: [Architecture](docs/architecture.md) · [Test Report](docs/test-report.md) ·

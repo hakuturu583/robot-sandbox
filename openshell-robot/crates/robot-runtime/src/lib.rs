@@ -321,7 +321,14 @@ pub fn render(cfg: &RuntimeConfig, opts: &RenderOptions) -> Result<Plan> {
     put(&mut app, "command", seq(cmd));
     let mut env: BTreeMap<String, String> = a.environment.clone();
     env.extend(opts.app_env.clone());
-    put(&mut app, "environment", env_map(env));
+    let mut env_value = env_map(env);
+    if let Value::Mapping(m) = &mut env_value {
+        // `NAME:` without a value = compose passes the variable through from the host.
+        for k in &a.secret_env {
+            m.insert(v(k.as_str()), Value::Null);
+        }
+    }
+    put(&mut app, "environment", env_value);
     match a.network {
         AppNetwork::None => put(&mut app, "network_mode", v("none")),
         AppNetwork::Egress => put(&mut app, "networks", seq(["egress"])),
@@ -658,6 +665,30 @@ mod tests {
             );
             assert!(c["services"][s].get("cap_add").is_none());
         }
+    }
+
+    #[test]
+    fn secret_env_is_passed_through_not_written() {
+        let mut cfg = RuntimeConfig::from_yaml(EXAMPLE).unwrap();
+        cfg.application.secret_env = vec!["ANTHROPIC_API_KEY".into()];
+        let plan = render(
+            &cfg,
+            &RenderOptions {
+                state_dir: "/tmp/x".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let c: serde_yaml::Value = serde_yaml::from_str(&plan.files[0].1).unwrap();
+        assert!(c["services"]["application"]["environment"]["ANTHROPIC_API_KEY"].is_null());
+        for (_, content) in &plan.files[1..] {
+            assert!(
+                !content.contains("ANTHROPIC_API_KEY"),
+                "secret name leaked into a generated file"
+            );
+        }
+        cfg.application.secret_env = vec!["bad-name".into()];
+        assert!(cfg.validate().is_err());
     }
 
     #[test]

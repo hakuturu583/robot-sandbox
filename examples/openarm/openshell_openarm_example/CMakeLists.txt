@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(openshell_openarm_example NONE)
 find_package(ament_cmake REQUIRED)
 
-install(DIRECTORY launch config description dora rviz DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY launch config description dora rviz sim DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS dora/observation.py dora/command.py DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)

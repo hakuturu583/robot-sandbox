@@ -8,7 +8,7 @@ OpenShell extension and runtime for robot sandboxes (Rust workspace + Python Dor
 | `crates/dora-integration` | — | generates robot/app Dora dataflows and the link policy |
 | `crates/robot-runtime` | `openshell-robot` | renders a Docker Compose project and drives it (`docker compose`) |
 | `crates/robot-compute-driver` | `openshell-robot-driver` | OpenShell external compute driver `robot` (gRPC over UDS) |
-| `python/rsb_dora` | `rsb-link-server`, `rsb-link-client` | Dora link over a Unix socket, ROS message Arrow schemas |
+| `python/rsb_dora` | `rsb-link-server`, `rsb-link-client` | Dora link over a Unix socket, ROS message Arrow schemas, robot clock estimate (`clock.py`) |
 | `docker/` | — | ROS 2 Jazzy base images (RoboStack, apt) |
 | `config/` | — | example driver / gateway configuration |
 
@@ -31,6 +31,10 @@ See `examples/openarm/openshell_openarm_example/config/runtime.yaml`. Main secti
 `control` = trusted control process launch / required controllers / devices / resources,
 `launch` = extra ROS 2 nodes, agnocast, realtime), `transport` (Dora observations and
 commands with rate/size limits), `safety` (required controller), `profiles`.
+`robotics.ros2.use_sim_time: true` tells the trusted command adapter that the robot runs on
+simulation time (it then follows `/clock` for its staleness check; see `runtime_sim.yaml`).
+`application.secret_env` lists host variables (e.g. `ANTHROPIC_API_KEY`) passed through to
+the application container by compose; they are never written into generated files.
 `transport.feedback.command_ack` (default true) adds the `command_ack` observation: one
 admission ack per command message (link / adapter stage, accepted or rejected + reason,
 correlated by header.stamp/frame_id). Commands may list `joints` for validation.

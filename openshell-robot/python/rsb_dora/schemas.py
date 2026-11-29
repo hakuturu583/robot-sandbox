@@ -8,7 +8,6 @@ application are cast to these schemas on the trusted side; a failing cast (unkno
 field, wrong type, overflow) rejects the message.
 """
 
-import time
 
 import pyarrow as pa
 
@@ -83,8 +82,9 @@ def conform(array: pa.Array, ros_type: str) -> pa.Array:
 
 
 def now_stamp():
-    ns = time.time_ns()
-    return {'sec': ns // 1_000_000_000, 'nanosec': ns % 1_000_000_000}
+    """Current time on the robot's clock (rsb_dora.clock), wall time until synced."""
+    from .clock import ROBOT_CLOCK
+    return ROBOT_CLOCK.stamp()
 
 
 def joint_trajectory(joint_names, positions, seconds, stamp=None):

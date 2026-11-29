@@ -101,6 +101,11 @@ pub struct Application {
     pub command: Vec<String>,
     #[serde(default)]
     pub environment: BTreeMap<String, String>,
+    /// Names of host environment variables passed through to the application container
+    /// (e.g. ANTHROPIC_API_KEY). Values are taken from the environment of `up` and are
+    /// never written into generated files.
+    #[serde(default)]
+    pub secret_env: Vec<String>,
     #[serde(default)]
     pub resources: Resources,
     /// Extra bind mounts "host:container[:ro]" (development only, e.g. results dir).
@@ -146,6 +151,10 @@ pub struct Ros2 {
     pub external_dds: bool,
     #[serde(default = "default_rmw")]
     pub rmw: String,
+    /// The trusted side runs on simulation time (/clock, e.g. a MuJoCo simulator). The
+    /// command adapter then follows /clock for its staleness check.
+    #[serde(default)]
+    pub use_sim_time: bool,
 }
 
 fn default_rmw() -> String {
@@ -468,6 +477,22 @@ impl RuntimeConfig {
         for v in &self.application.volumes {
             if v.contains("docker.sock") || v.starts_with("/dev") || v.starts_with("/:") {
                 e.push(format!("application.volumes: '{v}' is not allowed"));
+            }
+        }
+        for v in &self.application.secret_env {
+            let ok = !v.is_empty()
+                && v.chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                && !v.starts_with(|c: char| c.is_ascii_digit());
+            if !ok {
+                e.push(format!(
+                    "application.secret_env: '{v}' is not a valid variable name"
+                ));
+            }
+            if self.application.environment.contains_key(v) {
+                e.push(format!(
+                    "application.secret_env: '{v}' is also set in environment"
+                ));
             }
         }
         if self.application.image.trim().is_empty() || self.robotics.image.trim().is_empty() {

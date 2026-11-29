@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<!--
+  OpenArm v2.0 bimanual in the MuJoCo simulator (mujoco_ros2_control).
+
+  Kinematics/visuals: the official openarm_description xacro, included unchanged with its own
+  ros2_control block disabled (official argument ros2_control:=false). The only addition is
+  the hardware binding below: mujoco_ros2_control/MujocoSystemInterface, which simulates the
+  official OpenArm MJCF (MuJoCo position actuators -> position command interfaces only).
+  Safety configuration stays in config/controllers.yaml (+ controllers_sim.yaml).
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="openarm">
+  <xacro:arg name="robot_preset" default="default_bimanual"/>
+  <xacro:arg name="mujoco_model" default=""/>
+  <xacro:arg name="ros2_control" default="false"/>
+  <xacro:include filename="$(find openarm_description)/assets/robot/openarm_v2.0/urdf/openarm_v20.urdf.xacro"/>
+
+  <xacro:macro name="sim_joint" params="name">
+    <joint name="${name}">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+    </joint>
+  </xacro:macro>
+
+  <ros2_control name="openarm_mujoco" type="system">
+    <hardware>
+      <plugin>mujoco_ros2_control/MujocoSystemInterface</plugin>
+      <param name="mujoco_model">$(arg mujoco_model)</param>
+      <param name="initial_keyframe">home</param>
+      <param name="headless">true</param>
+    </hardware>
+    <xacro:macro name="sim_side" params="side">
+      <xacro:sim_joint name="openarm_${side}_joint1"/>
+      <xacro:sim_joint name="openarm_${side}_joint2"/>
+      <xacro:sim_joint name="openarm_${side}_joint3"/>
+      <xacro:sim_joint name="openarm_${side}_joint4"/>
+      <xacro:sim_joint name="openarm_${side}_joint5"/>
+      <xacro:sim_joint name="openarm_${side}_joint6"/>
+      <xacro:sim_joint name="openarm_${side}_joint7"/>
+      <xacro:sim_joint name="openarm_${side}_finger_joint1"/>
+    </xacro:macro>
+    <xacro:sim_side side="left"/>
+    <xacro:sim_side side="right"/>
+  </ros2_control>
+</robot>

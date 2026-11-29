@@ -13,6 +13,9 @@ OpenShell Robot Runtime.
 * `config/runtime.yaml`: OpenShell Robot Runtime configuration (sandboxes, Dora transport).
 * `dora/`: `observation.py` / `command.py` (Dora ROS 2 bridge, trusted side), `agent.py`
   (deterministic demo application, untrusted side), `dataflow.yaml` (generated, robot side).
+* MuJoCo simulation: `launch/sim.launch.py`, `description/openarm_sim.urdf.xacro`,
+  `config/controllers_sim.yaml`, `sim/openarm_pick_place.xml.in` (scene with a table and two
+  cubes), apps `dora/pick_place_agent.py` / `dora/claude_pick_place.py` (section 2c).
 
 Pinned sources: [`../openarm.repos`](../openarm.repos).
 
@@ -66,6 +69,99 @@ The demo agent (both arms): STEP 1 ready pose → STEP 2 right elbow beyond its 
 Video with RViz: `tools/rviz/record_rviz.py` (see `tools/rviz/README.md`).
 
 Automated: `tests/run_e2e.sh` (E2E + isolation), `tests/perf/run_perf.py` (performance).
+
+## 2b. Claude controls the robot (Claude Agent SDK)
+
+`dora/claude_agent.py` is a Dora node in the Application Sandbox built on the
+[Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk) (`claude-agent-sdk`, formerly
+Claude Code SDK). Claude gets three in-process MCP tools and nothing else (no shell, files
+or web tools: `tools=[]`, `permission_mode="dontAsk"`, `setting_sources=[]`):
+
+| Tool | What Claude gets back |
+|---|---|
+| `get_robot_state` | joint positions of both arms, safety decision/events, recent command acks |
+| `move_arm(arm, positions[7], duration_s)` | `outcome` (`reached` / `limited` / `rejected` / `safe_stop`), final positions, rejection reasons, safety events with requested vs applied values |
+| `hold` | both arms hold their current pose |
+
+The node streams the current goals at 20 Hz over Dora; joint/speed limits, validation and
+the watchdog stay on the trusted side (if the agent process dies, the robot stops).
+
+```bash
+docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.claude \
+  -t rsb/openarm-application-claude:latest .
+export ANTHROPIC_API_KEY=...     # passed through (application.secret_env), never written to files
+CFG=examples/openarm/openshell_openarm_example/config/runtime_claude.yaml
+openshell-robot/target/debug/openshell-robot up $CFG
+docker logs -f rsb-openarm-claude-application-1      # task, Claude's text, tool calls/results
+```
+
+Change the task with `RSB_TASK` (and model / effort with `RSB_CLAUDE_MODEL`,
+`RSB_CLAUDE_EFFORT`) in `runtime_claude.yaml`. The app needs egress to the Claude API
+(`network: egress`); in production restrict egress with an OpenShell network policy.
+`test/test_claude_agent.py` runs the node end to end without credentials against a
+scripted mock of the Messages API (`test/claude_mock/`).
+
+## 2c. Pick-and-place in the MuJoCo simulation
+
+The ROS 2 Sandbox runs a physics simulation instead of mock hardware:
+[`mujoco_ros2_control`](https://github.com/ros-controls/mujoco_ros2_control) (RoboStack
+binary 0.1.2) simulates the **official OpenArm v2.0 MJCF** (enactic/openarm_mujoco, included,
+not copied) on its pedestal with a table, a red and a blue 40 mm cube and two goal markers.
+The command path is unchanged: JTCs -> `safety_controller` (same filter chain) -> MuJoCo
+position actuators.
+
+```
+Application Sandbox (no network, no ROS)        ROS 2 Sandbox (trusted)
+  pick_place_agent.py                             Dora bridge
+    IK (official MJCF as kinematic model)   ===>   arm / gripper JTCs -> SafetyController
+    streams joint setpoints (20 Hz)                  -> MujocoSystemInterface (physics 1 kHz)
+  <== joint_states, object_states,           <===  FreeJointStatePublisherPlugin (cube poses)
+      safety_status, command_ack                   sim services (reset, teleport): NOT bridged
+```
+
+```bash
+docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.robotics -t rsb/openarm-robotics:jazzy .
+docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.claude \
+  -t rsb/openarm-application-claude:latest .        # after Dockerfile.application
+docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.sim \
+  -t rsb/openarm-application-sim:latest .
+CFG=examples/openarm/openshell_openarm_example/config/runtime_sim.yaml
+openshell-robot/target/debug/openshell-robot up $CFG
+docker logs -f rsb-openarm-sim-application-1          # steps of both arms (JSON lines)
+```
+
+`pick_place_agent.py` moves both arms at the same time: the right arm puts the red cube on
+the red goal, the left arm the blue cube on the blue goal (change with `RSB_PICK_PLACE`).
+Per arm: open -> above -> pre-grasp -> approach -> close (checks that the fingers stalled on
+the cube) -> lift (checks the cube went up) -> carry over the goal, **corrected by the
+observed cube-in-gripper offset** -> lower -> release -> up -> back -> home, then checks the
+cube's final position. Result in the test runs: both cubes within 5 mm of their goal.
+
+**Claude does it** - `runtime_claude_sim.yaml` runs `dora/claude_pick_place.py` (Claude Agent
+SDK) with the tools `get_scene`, `move_gripper_to(arm, x, y, z)`, `set_gripper(arm,
+open|close)` and `go_home(arm)`; IK runs on the application side:
+
+```bash
+export ANTHROPIC_API_KEY=...
+openshell-robot/target/debug/openshell-robot up examples/openarm/openshell_openarm_example/config/runtime_claude_sim.yaml
+docker logs -f rsb-openarm-claude-sim-application-1
+```
+
+ROS 2 only (no containers): `vcs import` also clones `openarm_mujoco` (see `openarm.repos`),
+then `OPENARM_MUJOCO_DIR=<checkout> ros2 launch openshell_openarm_example sim.launch.py`.
+
+Notes:
+* Time: the simulator runs on simulation time (`/clock`). Commands are stamped on the
+  robot's clock, which the application estimates from observation stamps
+  (`rsb_dora.clock`); the trusted command adapter follows `/clock` for its staleness check.
+* `controllers_sim.yaml` only overrides what the simulator needs: position-only command
+  interfaces (MuJoCo position actuators), `use_sim_time`, the object pose publisher and
+  `interpolate_from_desired_state` for the streamed setpoints.
+* MuJoCo's position actuators sag under gravity (no gravity compensation); the application
+  corrects it in gripper (TCP) space from the measured joint states.
+* The simulator's camera plugin needs EGL (GPU) and disables itself in these containers.
+* Tests: `test/test_pick_place.py`, `test/test_claude_pick_place.py` (scripted mock of the
+  Messages API, no credentials). Video: `tools/sim_video/record_sim.py`.
 
 ## 3. Through OpenShell
 

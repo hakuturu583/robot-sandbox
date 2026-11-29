@@ -30,9 +30,9 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 | # | Suite | Command | Result |
 |---|---|---|---|
 | 1 | colcon (C++ unit + ROS 2 launch tests, mock hardware) | `colcon build --cmake-args -GNinja && colcon test --packages-skip openarm_description zed_description && colcon test-result --all` | **67 tests, 0 failures** |
-| 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **25 passed**, clippy clean |
-| 3 | Python link / schemas / ack / validation | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **11 passed** |
-| 4 | Container E2E + Isolation | `tests/run_e2e.sh` | **20 passed** (111 s) |
+| 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **27 passed**, clippy clean |
+| 3 | Python link / schemas / ack / validation | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **12 passed** |
+| 4 | Container E2E + Isolation + Claude Agent SDK node + MuJoCo pick-and-place | `tests/run_e2e.sh` | **32 passed** (277 s, 2 回連続) |
 | 5 | Real OpenShell gateway + driver | `OPENSHELL_BIN=... tests/run_openshell_gateway.sh` | **Partial** (下記) |
 | 6 | Performance | `python3 tests/perf/run_perf.py` | [performance-report.md](performance-report.md) |
 | 7 | Python lint | `flake8 --max-line-length 110 ...` | clean |
@@ -82,6 +82,44 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 | link で破棄された指令に reject ack (stage link, 理由 unknown_id) | ✅ (isolation, unit) |
 | REJECT 発生時に status が 10 Hz を待たず即時送信 | ✅ (safety_tests test_05) |
 | diagnostics の `last_event` が古い値を保持し続けない | ✅ ウィンドウ単位に変更 |
+
+### 2.2.2 Claude Agent SDK サンプル (`dora/claude_agent.py`)
+
+`claude-agent-sdk` 0.2.189 (同梱 Claude Code CLI) を Application Sandbox で実行。API キーが無いため、
+`ANTHROPIC_BASE_URL` を **スクリプト化したモック Messages API** (`test/claude_mock/`, 決まった順に
+ツール呼び出しを返すだけ) に向けて統合部分を検証した。**実際の Claude モデルによる計画・実行は未実施**。
+
+| Test | 結果 |
+|---|---|
+| セッションが success で完了 | ✅ |
+| モデルに渡るツールが `mcp__robot__{get_robot_state,move_arm,hold}` のみ (Bash/Read/Write/Web 等なし) | ✅ |
+| `move_arm` 結果: 到達 → `reached` / 可動範囲外 → `limited` + joint4 requested < 0, applied 0.0 / 前の動作のイベントが混ざらない | ✅ |
+| エージェント完了後も保持指令が流れ、安全停止しない・信頼側は健全 | ✅ |
+
+### 2.2.3 MuJoCo ピック&プレース (`runtime_sim.yaml`, `runtime_claude_sim.yaml`)
+
+`mujoco_ros2_control` 0.1.2 (RoboStack) + libmujoco 3.15.0 + OpenArm 公式 MJCF
+(enactic/openarm_mujoco `6acd187a5f41`)。指令経路は mock と同じ SafetyController を通る。
+
+| Test | 結果 |
+|---|---|
+| 両腕同時に赤/青キューブを各ゴールへ (`test_pick_place.py`) | ✅ 両方成功、ゴール中心からの誤差 4〜7 mm (複数回実行) |
+| 把持を指の停止で、持ち上げを物体の高さで確認 | ✅ (同上) |
+| 全 24 ステップが reached/opened/closed、安全停止なし、グリッパ含む全コントローラ active | ✅ (同上) |
+| シミュレータのサービス (reset_world / set_free_joint_state) は信頼側にのみ存在、app は network none・ROS なし | ✅ (同上) |
+| Claude 版: ツールは `mcp__robot__{get_scene,move_gripper_to,set_gripper,go_home}` のみ、モックのツール列で赤キューブがゴールへ (`test_claude_pick_place.py`) | ✅ |
+
+開発中に見つけて直した問題: 壁時計 stamp だとシミュレーション時刻の JTC が軌道を開始しない
+(→ ロボット時計推定 `rsb_dora.clock` と command アダプタの `/clock` 追従)、JTC が実測値から
+再補間して把持力・たわみ補正が出ない (→ `interpolate_from_desired_state`)、指先が机に当たる
+把持高さ、退避時に物体を引きずる経路、終了ログで numpy.bool_ を JSON 化して agent が異常終了、
+物体を持った持ち上げで TCP が 3 cm 届かないのに `reached` と報告 (→ 補正の姿勢フォールバックと
+2 cm 超は `not_reached`)、command アダプタの `/clock` 購読が **mock でも** 指令遅延を p50 4.5 → 11.4 ms に
+悪化させていた (A/B 計測で特定 → `robotics.ros2.use_sim_time: true` の構成でのみ購読、修正後 p50 4.9 ms)。
+E2E 全体実行の経過: 1 回目 4 failed / 4 errors (詳細ログ未取得、原因未特定)、2 回目 32 passed、
+3 回目 mock 系 2 件失敗 (stale 判定・イベント混入 = 上記の指令遅延悪化と整合)、遅延修正後は
+2 回連続 32 passed。sim テスト単体は 3 回連続 + CPU 全コア負荷下でも成功。
+**実際の Claude モデルでの実行は未実施** (API キーなし)。
 
 ### 2.3 Isolation Tests (16.3)
 

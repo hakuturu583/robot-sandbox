@@ -50,17 +50,20 @@ def sh(cmd, check=True, timeout=120, **kw):
 
 class Stack:
 
-    def __init__(self, workdir, name='openarm-e2e', network='none', env=None):
+    def __init__(self, workdir, name='openarm-e2e', network='none', env=None, config=CONFIG,
+                 tweak=None):
         self.work = pathlib.Path(workdir)
         self.results = self.work / 'results'
         self.results.mkdir(parents=True, exist_ok=True)
         os.chmod(self.results, 0o777)
-        cfg = yaml.safe_load(CONFIG.read_text())
+        cfg = yaml.safe_load(pathlib.Path(config).read_text())
         cfg['name'] = name
         cfg['application']['network'] = network
         cfg['application']['volumes'] = [f'{self.results}:/results']
         cfg['application']['environment'].update(
             {'RSB_RESULTS': '/results/agent.jsonl', 'RSB_CONTROL_DIR': '/results', **(env or {})})
+        if tweak:
+            tweak(cfg, self)
         self.config = self.work / 'runtime.yaml'
         self.config.write_text(yaml.safe_dump(cfg, sort_keys=False))
         self.state = self.work / 'state'

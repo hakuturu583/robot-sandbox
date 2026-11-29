@@ -173,3 +173,17 @@ def test_header_of_and_make_ack():
     assert ackmod.header_of(pa.array([1])) == (0, 0, '')
     a = ackmod.make_ack('x', 'adapter', 'accepted', '', (5, 6, 'cmd-1')).to_pylist()[0]
     assert a['frame_id'] == 'cmd-1' and a['result'] == 'accepted'
+
+
+def test_robot_clock_follows_observation_stamps():
+    import time
+    from rsb_dora.clock import RobotClock
+    c = RobotClock()
+    t0 = time.time_ns()
+    assert abs(c.now_ns() - t0) < 50_000_000          # wall time until synced
+    c.observe({'sec': 60, 'nanosec': 0})               # simulation time 60 s
+    assert c.synced() and abs(c.now() - 60.0) < 0.05
+    c.observe_message({'header': {'stamp': {'sec': 60, 'nanosec': 100_000_000}}})
+    assert 60.0 < c.now() < 60.2
+    c.observe({'sec': 5, 'nanosec': 0})                # reset (jump) re-anchors immediately
+    assert abs(c.now() - 5.0) < 0.05

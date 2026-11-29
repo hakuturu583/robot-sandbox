@@ -141,7 +141,14 @@ pub fn robot_dataflow(cfg: &RuntimeConfig) -> String {
             } else {
                 vec![]
             },
-            env: BTreeMap::from([("RSB_COMMANDS".to_string(), topics_json(&t.commands))]),
+            env: {
+                let mut env =
+                    BTreeMap::from([("RSB_COMMANDS".to_string(), topics_json(&t.commands))]);
+                if cfg.robotics.ros2.use_sim_time {
+                    env.insert("RSB_USE_SIM_TIME".into(), "1".into());
+                }
+                env
+            },
         });
     }
     nodes.push(DfNode {
@@ -209,6 +216,9 @@ mod tests {
 
     const EXAMPLE: &str =
         include_str!("../../../../examples/openarm/openshell_openarm_example/config/runtime.yaml");
+    const SIM: &str = include_str!(
+        "../../../../examples/openarm/openshell_openarm_example/config/runtime_sim.yaml"
+    );
     const CHECKED_IN: &str =
         include_str!("../../../../examples/openarm/openshell_openarm_example/dora/dataflow.yaml");
 
@@ -270,6 +280,19 @@ mod tests {
             .find(|n| n["id"] == "app")
             .unwrap();
         assert_eq!(a["inputs"]["command_ack"], "link/command_ack");
+    }
+
+    #[test]
+    fn sim_time_is_passed_to_the_command_adapter_only_when_configured() {
+        let env_of = |c: &RuntimeConfig| {
+            let y: serde_yaml::Value = serde_yaml::from_str(&robot_dataflow(c)).unwrap();
+            let nodes = y["nodes"].as_sequence().unwrap().clone();
+            nodes.into_iter().find(|n| n["id"] == "command").unwrap()["env"].clone()
+        };
+        assert!(env_of(&cfg()).get("RSB_USE_SIM_TIME").is_none());
+        let sim = RuntimeConfig::from_yaml(SIM).unwrap();
+        assert!(sim.robotics.ros2.use_sim_time);
+        assert_eq!(env_of(&sim)["RSB_USE_SIM_TIME"], "1");
     }
 
     #[test]

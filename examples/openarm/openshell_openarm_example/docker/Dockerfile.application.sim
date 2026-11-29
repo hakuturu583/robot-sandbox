@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1.7
+# Application Sandbox image for the MuJoCo pick-and-place samples (untrusted side).
+# = Dockerfile.application.claude (Dora + claude-agent-sdk) + MuJoCo (Python, used only as
+# a kinematic model for IK) + the official OpenArm MJCF + the sample nodes.
+# No ROS 2, no simulator access: the robot is reached only through the Dora link.
+#
+# Build from the repository root (after Dockerfile.application and .claude):
+#   docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.sim \
+#     -t rsb/openarm-application-sim:latest .
+ARG APPLICATION_IMAGE=rsb/openarm-application-claude:latest
+
+FROM mambaorg/micromamba:2.3.3 AS assets
+ARG OPENARM_MUJOCO_REPO=https://github.com/enactic/openarm_mujoco.git
+ARG OPENARM_MUJOCO_REF=6acd187a5f4176688476ad65ac33ca13b72a1502
+USER root
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export MAMBA_SSL_VERIFY=/run/secrets/ca_bundle \
+      GIT_SSL_CAINFO=/run/secrets/ca_bundle; fi; \
+    micromamba install -y -n base -c conda-forge git \
+ && /opt/conda/bin/git init -q /openarm_mujoco && cd /openarm_mujoco \
+ && /opt/conda/bin/git remote add origin "${OPENARM_MUJOCO_REPO}" \
+ && /opt/conda/bin/git fetch -q --depth 1 origin "${OPENARM_MUJOCO_REF}" \
+ && /opt/conda/bin/git checkout -q FETCH_HEAD && rm -rf .git web media dev tests v0.3 v1
+
+FROM ${APPLICATION_IMAGE}
+ARG MUJOCO_VERSION=3.15.0
+USER root
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export PIP_CERT=/run/secrets/ca_bundle; fi; \
+    pip install --no-cache-dir "mujoco==${MUJOCO_VERSION}"
+COPY --from=assets /openarm_mujoco /opt/rsb/openarm_mujoco
+COPY examples/openarm/openshell_openarm_example/dora/openarm_ik.py \
+     examples/openarm/openshell_openarm_example/dora/sim_robot.py \
+     examples/openarm/openshell_openarm_example/dora/pick_place_agent.py \
+     examples/openarm/openshell_openarm_example/dora/claude_pick_place.py /opt/rsb/app/
+RUN chmod 0755 /opt/rsb/app/pick_place_agent.py /opt/rsb/app/claude_pick_place.py
+ENV OPENARM_MUJOCO_DIR=/opt/rsb/openarm_mujoco PYTHONPATH=/opt/rsb/app
+USER agent
