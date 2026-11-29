@@ -1,0 +1,277 @@
+{
+  "environment": {
+    "kernel": "6.18.44-fc-v880",
+    "cpus": 4,
+    "note": "shared cloud VM, containers without RT scheduling (SCHED_FIFO not permitted); numbers are indicative, not RT guarantees"
+  },
+  "full_stack": {
+    "startup_to_healthy_s": 10.65,
+    "dora_command_latency_window_max_ms": {
+      "n": 299,
+      "mean": 9.81,
+      "p50": 12.1,
+      "p95": 13.3,
+      "p99": 15.7,
+      "max": 22.3
+    },
+    "dora_commands_later_than_100ms": {
+      "late": 0,
+      "total": 598
+    },
+    "rclpy_subscriber_command_latency_ms": {
+      "n": 599,
+      "mean": 101.961,
+      "p50": 4.761,
+      "p95": 1059.569,
+      "p99": 1768.305,
+      "max": 1916.187
+    },
+    "dora_observation_latency_ms_windows": [
+      {
+        "p50": 4.317,
+        "p95": 13.759,
+        "p99": 16.515,
+        "max": 168.616
+      },
+      {
+        "p50": 4.373,
+        "p95": 13.849,
+        "p99": 14.3,
+        "max": 20.251
+      },
+      {
+        "p50": 12.02,
+        "p95": 13.864,
+        "p99": 14.348,
+        "max": 15.667
+      },
+      {
+        "p50": 4.281,
+        "p95": 13.81,
+        "p99": 14.586,
+        "max": 14.814
+      },
+      {
+        "p50": 4.144,
+        "p95": 13.486,
+        "p99": 13.916,
+        "max": 14.653
+      },
+      {
+        "p50": 4.33,
+        "p95": 13.734,
+        "p99": 14.449,
+        "max": 15.722
+      },
+      {
+        "p50": 5.77,
+        "p95": 14.027,
+        "p99": 14.593,
+        "max": 15.526
+      },
+      {
+        "p50": 4.255,
+        "p95": 13.827,
+        "p99": 14.239,
+        "max": 15.25
+      },
+      {
+        "p50": 4.496,
+        "p95": 13.94,
+        "p99": 15.774,
+        "max": 334.471
+      }
+    ],
+    "dora_observation_rate_hz": [
+      50.2,
+      50.1,
+      50.0,
+      49.9,
+      50.0,
+      49.8,
+      49.7,
+      46.7,
+      49.9
+    ],
+    "dora_command_rate_hz": [
+      20.2,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0
+    ],
+    "joint_states_period_ms": {
+      "n": 2994,
+      "mean": 10.0,
+      "p50": 10.0,
+      "p95": 10.101,
+      "p99": 10.303,
+      "max": 14.008
+    },
+    "safety_controller": {
+      "cycle_overruns": "1",
+      "cycles": "5350",
+      "filter.finite.max_us": "31.0",
+      "filter.finite.mean_us": "1.00",
+      "filter.finite.p99_us": "2.0",
+      "filter.freshness.max_us": "30.9",
+      "filter.freshness.mean_us": "0.42",
+      "filter.freshness.p99_us": "1.0",
+      "filter.range.max_us": "246.6",
+      "filter.range.mean_us": "1.31",
+      "filter.range.p99_us": "2.0",
+      "filter.tracking.max_us": "84.0",
+      "filter.tracking.mean_us": "0.40",
+      "filter.tracking.p99_us": "1.0",
+      "filter.velocity.max_us": "297.6",
+      "filter.velocity.mean_us": "0.62",
+      "filter.velocity.p99_us": "1.0",
+      "filter.watchdog.max_us": "33.2",
+      "filter.watchdog.mean_us": "0.31",
+      "filter.watchdog.p99_us": "1.0",
+      "period_max_us": "15035",
+      "period_p99_us": "10300",
+      "update_max_us": "1153.6",
+      "update_mean_us": "11.36",
+      "update_p50_us": "11.0",
+      "update_p95_us": "14.0",
+      "update_p99_us": "39.0"
+    },
+    "docker_stats": [
+      {
+        "rsb-openarm-perf-robot-control-1": {
+          "cpu": "16.73%",
+          "mem": "101MiB / 15.71GiB"
+        },
+        "rsb-openarm-perf-robot-bridge-1": {
+          "cpu": "21.27%",
+          "mem": "116.2MiB / 2GiB"
+        },
+        "rsb-openarm-perf-application-1": {
+          "cpu": "7.93%",
+          "mem": "62.45MiB / 1GiB"
+        }
+      },
+      {
+        "rsb-openarm-perf-robot-control-1": {
+          "cpu": "15.27%",
+          "mem": "70.85MiB / 15.71GiB"
+        },
+        "rsb-openarm-perf-robot-bridge-1": {
+          "cpu": "22.48%",
+          "mem": "116.1MiB / 2GiB"
+        },
+        "rsb-openarm-perf-application-1": {
+          "cpu": "9.44%",
+          "mem": "62.61MiB / 1GiB"
+        }
+      },
+      {
+        "rsb-openarm-perf-robot-control-1": {
+          "cpu": "63.74%",
+          "mem": "101.1MiB / 15.71GiB"
+        },
+        "rsb-openarm-perf-robot-bridge-1": {
+          "cpu": "22.79%",
+          "mem": "116.5MiB / 2GiB"
+        },
+        "rsb-openarm-perf-application-1": {
+          "cpu": "8.84%",
+          "mem": "62.73MiB / 1GiB"
+        }
+      }
+    ]
+  },
+  "standalone_with_safety": {
+    "joint_states_period_ms": {
+      "n": 2982,
+      "mean": 10.0,
+      "p50": 9.999,
+      "p95": 10.096,
+      "p99": 10.243,
+      "max": 11.664
+    },
+    "safety_controller": {
+      "cycle_overruns": "1",
+      "cycles": "4870",
+      "filter.finite.max_us": "79.4",
+      "filter.finite.mean_us": "1.12",
+      "filter.finite.p99_us": "2.0",
+      "filter.freshness.max_us": "13.7",
+      "filter.freshness.mean_us": "0.41",
+      "filter.freshness.p99_us": "1.0",
+      "filter.range.max_us": "34.4",
+      "filter.range.mean_us": "1.01",
+      "filter.range.p99_us": "2.0",
+      "filter.tracking.max_us": "26.9",
+      "filter.tracking.mean_us": "0.47",
+      "filter.tracking.p99_us": "1.0",
+      "filter.velocity.max_us": "33.3",
+      "filter.velocity.mean_us": "0.41",
+      "filter.velocity.p99_us": "1.0",
+      "filter.watchdog.max_us": "38.2",
+      "filter.watchdog.mean_us": "0.27",
+      "filter.watchdog.p99_us": "1.0",
+      "period_max_us": "19733",
+      "period_p99_us": "10200",
+      "update_max_us": "88.4",
+      "update_mean_us": "10.50",
+      "update_p50_us": "11.0",
+      "update_p95_us": "14.0",
+      "update_p99_us": "35.0"
+    },
+    "docker_stats": {
+      "rsb-perf-safety": {
+        "cpu": "13.90%",
+        "mem": "73.39MiB / 15.71GiB"
+      }
+    }
+  },
+  "standalone_without_safety": {
+    "joint_states_period_ms": {
+      "n": 2770,
+      "mean": 10.0,
+      "p50": 10.0,
+      "p95": 10.077,
+      "p99": 10.123,
+      "max": 11.311
+    },
+    "safety_controller": null,
+    "docker_stats": {
+      "rsb-perf-nosafety": {
+        "cpu": "12.69%",
+        "mem": "69.83MiB / 15.71GiB"
+      }
+    }
+  },
+  "link_microbench": {
+    "1024": {
+      "messages": 5000,
+      "msgs_per_s": 22352.6,
+      "MB_per_s": 22.9,
+      "mean_ms": 0.045
+    },
+    "65536": {
+      "messages": 1024,
+      "msgs_per_s": 5766.0,
+      "MB_per_s": 377.9,
+      "mean_ms": 0.173
+    },
+    "1048576": {
+      "messages": 64,
+      "msgs_per_s": 548.5,
+      "MB_per_s": 575.2,
+      "mean_ms": 1.823
+    },
+    "4194304": {
+      "messages": 20,
+      "msgs_per_s": 132.0,
+      "MB_per_s": 553.7,
+      "mean_ms": 7.575
+    }
+  }
+}

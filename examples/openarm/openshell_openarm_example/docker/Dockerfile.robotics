@@ -1,0 +1,61 @@
+# syntax=docker/dockerfile:1.7
+# ROS 2 Sandbox image for the OpenArm example (trusted side).
+# Contains: ros2_control + SafetyController + safety filters, the official OpenArm
+# description (pinned commit, not copied into this repository), this example package,
+# the Dora CLI/runtime and the Dora <-> ROS 2 adapter nodes.
+#
+# Build from the repository root:
+#   docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.robotics \
+#     --build-arg ROS2_BASE=rsb/ros2-base:jazzy -t rsb/openarm-robotics:jazzy .
+ARG ROS2_BASE=rsb/ros2-base:jazzy
+FROM ${ROS2_BASE}
+
+ARG OPENARM_DESCRIPTION_REPO=https://github.com/enactic/openarm_description.git
+# openarm_description main @ 2026-11-28 (v2.0 assets, ROS 2 Jazzy compatible)
+ARG OPENARM_DESCRIPTION_REF=1e79f71d7ff9c74b68864c104ce56ef61f1abe4f
+ARG DORA_VERSION=1.1.0
+# zed_description (URDF/meshes only): required by the official default_bimanual preset.
+ARG ZED_DESCRIPTION_REPO=https://github.com/stereolabs/zed-ros2-description.git
+ARG ZED_DESCRIPTION_REF=22468247c1653d08a1e213809f3e9ce76291487d
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+USER root
+WORKDIR /opt/rsb/ws
+
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export GIT_SSL_CAINFO=/run/secrets/ca_bundle; fi; \
+    git init -q src/openarm_description && cd src/openarm_description \
+ && git remote add origin "${OPENARM_DESCRIPTION_REPO}" \
+ && git fetch -q --depth 1 origin "${OPENARM_DESCRIPTION_REF}" && git checkout -q FETCH_HEAD \
+ && rm -rf .git assets/robot/openarm_v1.0 assets/arm/openarm_v1.0 \
+ && cd /opt/rsb/ws && git init -q src/zed_description && cd src/zed_description \
+ && git remote add origin "${ZED_DESCRIPTION_REPO}" \
+ && git fetch -q --depth 1 origin "${ZED_DESCRIPTION_REF}" && git checkout -q FETCH_HEAD && rm -rf .git
+
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export PIP_CERT=/run/secrets/ca_bundle; fi; \
+    python3 -m pip install --no-cache-dir "dora-rs==${DORA_VERSION}" "dora-rs-cli==${DORA_VERSION}"
+
+COPY openshell-robot/python /opt/rsb/python
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export PIP_CERT=/run/secrets/ca_bundle; fi; \
+    python3 -m pip install --no-cache-dir --no-deps /opt/rsb/python
+
+COPY ros2_control_safety src/ros2_control_safety
+COPY examples/openarm/openshell_openarm_example src/openshell_openarm_example
+RUN source "${RSB_ROS_SETUP}" \
+ && colcon build --event-handlers console_cohesion- \
+      --cmake-args -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+ && rm -rf build log
+
+COPY examples/openarm/openshell_openarm_example/docker/ros_entrypoint.sh /opt/rsb/entrypoint.sh
+COPY examples/openarm/openshell_openarm_example/docker/healthcheck.py /opt/rsb/healthcheck.py
+RUN chmod 0755 /opt/rsb/entrypoint.sh /opt/rsb/healthcheck.py \
+ && (id -u rsb >/dev/null 2>&1 || useradd -u 1000 -m -s /bin/bash rsb 2>/dev/null \
+     || useradd -u 1001 -m -s /bin/bash rsb)
+
+ENV RSB_WS=/opt/rsb/ws ROS_LOG_DIR=/tmp/ros_log
+USER rsb
+WORKDIR /home/rsb
+ENTRYPOINT ["/opt/rsb/entrypoint.sh"]
+CMD ["ros2", "launch", "openshell_openarm_example", "mock.launch.py"]

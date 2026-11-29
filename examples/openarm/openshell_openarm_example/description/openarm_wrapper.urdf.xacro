@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<!--
+  OpenArm wrapper for the OpenShell Robot Runtime example.
+
+  It does NOT copy the official URDF: it includes the official OpenArm v2.0 xacro from
+  openarm_description and only fixes the default arguments used by the example.
+  No custom URDF tags are added; safety configuration lives in config/controllers.yaml.
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="openarm">
+  <!-- Official bimanual OpenArm v2.0 with body, pinch grippers and cameras
+       (the body ZED camera requires zed_description). -->
+  <xacro:arg name="robot_preset" default="default_bimanual"/>
+  <!-- true: mock_components/GenericSystem, false: openarm_hardware/OpenArmHW (CAN). -->
+  <xacro:arg name="use_fake_hardware" default="true"/>
+  <xacro:arg name="right_can_interface" default="can0"/>
+  <xacro:arg name="left_can_interface" default="can1"/>
+  <xacro:include filename="$(find openarm_description)/assets/robot/openarm_v2.0/urdf/openarm_v20.urdf.xacro"/>
+</robot>

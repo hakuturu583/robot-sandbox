@@ -1,0 +1,7 @@
+<library path="safety_controllers">
+  <class name="safety_controllers/SafetyController" type="safety_controllers::SafetyController"
+         base_class_type="controller_interface::ChainableControllerInterface">
+    <description>Chainable safety controller: runs a ros/filters safety filter chain between the
+      upstream controller reference interfaces and the hardware command interfaces.</description>
+  </class>
+</library>

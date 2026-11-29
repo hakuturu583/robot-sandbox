@@ -1,0 +1,16 @@
+# vcs import src < examples/openarm/openarm.repos
+# Pinned OpenArm sources used by the example (ROS 2 Jazzy). Only openarm_description is
+# needed for mock hardware; openarm_ros2/openarm_can are listed for real hardware.
+repositories:
+  openarm_description:
+    type: git
+    url: https://github.com/enactic/openarm_description.git
+    version: 1e79f71d7ff9c74b68864c104ce56ef61f1abe4f   # 2026-11-28, v2.0 assets
+  openarm_ros2:
+    type: git
+    url: https://github.com/enactic/openarm_ros2.git
+    version: 5fd1268ba4b50758c90affbc36f847e8178c141f   # 2026-11-19 (real hardware only, not built here)
+  zed_description:   # needed by the default_bimanual preset (body ZED camera), URDF/meshes only
+    type: git
+    url: https://github.com/stereolabs/zed-ros2-description.git
+    version: 22468247c1653d08a1e213809f3e9ce76291487d   # 2026-10-07, v0.2.0

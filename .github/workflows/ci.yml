@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  rust:
+    name: Rust build / test / clippy (openshell-robot)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: openshell-robot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: openshell-robot
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      # Configuration validation of the shipped example + generated dataflow up to date
+      - run: cargo run -q -p robot-runtime -- validate ../examples/openarm/openshell_openarm_example/config/runtime.yaml
+
+  python:
+    name: Dora link unit tests + lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyarrow==26.0.1 pytest flake8 pyyaml
+      - run: PYTHONPATH=openshell-robot/python pytest -q openshell-robot/python/tests
+      - run: flake8 --max-line-length 110 openshell-robot/python examples/openarm/openshell_openarm_example/dora tests/perf
+
+  ros2:
+    name: colcon build / test (ROS 2 Jazzy, apt)
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/robot-sandbox
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-vcstool ninja-build \
+            ros-jazzy-ros2-control ros-jazzy-ros2-controllers ros-jazzy-filters ros-jazzy-xacro \
+            ros-jazzy-robot-state-publisher ros-jazzy-launch-testing-ros ros-jazzy-diagnostic-updater
+          vcs import src < src/robot-sandbox/examples/openarm/openarm.repos --skip-existing
+          rm -rf src/openarm_ros2   # real hardware packages are not needed for mock tests
+      - name: Build
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --cmake-args -GNinja
+      - name: Test
+        shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon test --packages-skip openarm_description --event-handlers console_direct+
+          colcon test-result --verbose
+
+  e2e:
+    name: Container E2E + isolation (OpenArm mock, Dora)
+    runs-on: ubuntu-24.04
+    needs: [rust, python]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build images
+        run: |
+          docker build -f openshell-robot/docker/Dockerfile.ros2-base.robostack -t rsb/ros2-base:jazzy openshell-robot/docker
+          docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.robotics -t rsb/openarm-robotics:jazzy .
+          docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application -t rsb/openarm-application:latest .
+      - run: pip install pytest pyyaml
+      - run: tests/run_e2e.sh
+  # Not run in CI: Agnocast (needs the agnocast kernel module on the runner), real OpenArm
+  # hardware, and the OpenShell gateway integration (tests/run_openshell_gateway.sh needs an
+  # OpenShell gateway build; run it on a dedicated runner).

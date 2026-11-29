@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rsb-dora"
+version = "0.1.0"
+description = "OpenShell Robot Runtime: Dora link (UDS) and ROS 2 <-> Dora adapter helpers"
+requires-python = ">=3.11"
+dependencies = ["pyarrow>=14"]
+license = {text = "Apache-2.0"}
+
+[project.optional-dependencies]
+dora = ["dora-rs==1.1.0"]
+
+[project.scripts]
+rsb-link-server = "rsb_dora.link:server_main"
+rsb-link-client = "rsb_dora.link:client_main"
+
+[tool.setuptools]
+packages = ["rsb_dora"]

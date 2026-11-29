@@ -1,0 +1,7 @@
+<library path="safety_test_assets">
+  <class name="safety_test_assets/RawInjectorController"
+         type="safety_test_assets::RawInjectorController"
+         base_class_type="controller_interface::ControllerInterface">
+    <description>TEST ONLY: forwards raw values (including NaN/Inf) to command interfaces.</description>
+  </class>
+</library>

@@ -1,0 +1,17 @@
+# Safety notes for this example (documentation file; the effective configuration is the
+# standard Controller Manager YAML in controllers.yaml, section `safety_controller`).
+#
+# Following the specification, the safety algorithm configuration is NOT duplicated in
+# the runtime (OpenShell) configuration. This file only records the intent and the
+# assumptions of the example so that reviewers do not need to read the controller YAML:
+safety_example:
+  reference_robot: OpenArm v2.0, right arm + pinch gripper
+  hardware: mock_components/GenericSystem (use_fake_hardware:=true)
+  limits_source: [URDF <limit>, <ros2_control> command_interface min/max, joint_limits params (tighten only)]
+  mandatory_path: JointTrajectoryController -> safety_controller reference interfaces -> hardware
+  claimed_hardware_interfaces: [position, velocity, effort]
+  safe_stop: hold position measured at stop entry, zero velocity, zero effort (mock only)
+  watchdog_timeout_ms: 500     # agents must stream commands (>= 2 Hz)
+  freshness_max_age_ms: 500
+  reset: ros2 service call /safety_controller/reset_safe_stop std_srvs/srv/Trigger  # trusted side only
+  validated_for_real_hardware: false

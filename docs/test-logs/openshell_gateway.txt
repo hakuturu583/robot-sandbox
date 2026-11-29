@@ -1,0 +1,53 @@
+Gateway Info
+
+  Gateway: robot-dev
+  Server: http://127.0.0.1:18080
+  Status: healthy
+  Version: 0.1.11-dev.40+g659b45f3b
+  Compute drivers:
+    robot
+      Driver version: 0.1.0
+  Extensions:
+    robot (compute-driver)
+      Implementation: openshell-robot/compute 0.1.0 (protocol 1.0)
+      Capabilities: openshell.compute.contract
+      Requires gateway: openshell.compute.contract
+    openshell-driver-db-credstore (credential-driver)
+      Implementation: openshell/openshell-driver-db-credstore 0.1.11-dev.40+g659b45f3b (protocol 1.0)
+      Capabilities: openshell.credentials.contract
+      Requires gateway: openshell.credentials.contract
+    openshell/regex (supervisor-middleware)
+      Implementation: openshell/regex 0.1.11-dev.40+g659b45f3b (protocol 1.0)
+      Capabilities: openshell.supervisor-middleware.contract
+      Requires gateway: openshell.supervisor-middleware.contract
+== create sandbox
+
+Error:   × sandbox provisioning timed out after 45s. Last reported status:
+  │ ConfigurationPending: Waiting for effective configuration validation
+  │ before workload activation
+
+== wait for Ready
+NAME      CREATED              PHASE
+rsb-demo  2026-11-29 03:47:32  Provisioning
+gateway phase Ready: 0 (after 52 s)
+driver-reported Ready transitions seen by gateway: 1
+osr-b79df005-1a86-432e-bbd4-76a9d1beede9-application-1 Up 41 seconds
+osr-b79df005-1a86-432e-bbd4-76a9d1beede9-robot-bridge-1 Up 44 seconds (healthy)
+osr-b79df005-1a86-432e-bbd4-76a9d1beede9-robot-control-1 Up 50 seconds (healthy)
+== agent scenario through the OpenShell-managed sandbox
+"event": "start", "scenario": "demo", "schemas": ["geometry_msgs/msg/PoseStamped", "geometry_msgs/msg/Twist", "sensor_msgs/msg/JointStat
+"event": "observation_received", "positions": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+"event": "phase_start"
+"event": "normal_result", "reached": true, "max_error": 0.0032867229210861715, "positions": [0.2975349578091854, 0.19835663853945693, 0.09917831
+"event": "phase_start"
+"event": "limit_result", "joint4": 0.0, "decisions": ["ALLOW", "MODIFY"]
+"event": "phase_start"
+"event": "invalid_result", "joint1": 0.0, "joint1_finite": true, "decisions": ["MODIFY"]
+"event": "phase_start"
+"event": "home_result", "positions": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "latched": "false"
+"event": "phase_start"
+"event": "safe_stop_observed", "latency_s": 0.6, "last_event": "WATCHDOG_TIMEOUT"
+== delete sandbox
+✓ Deleted sandbox rsb-demo
+containers remaining: 0
+OPENSHELL_GATEWAY_E2E_PARTIAL (create/robot scenario/delete OK, gateway phase not Ready)

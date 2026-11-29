@@ -1,0 +1,16 @@
+build/openshell_openarm_example/Testing/20261129-0857/Test.xml: 3 tests, 0 errors, 0 failures, 0 skipped
+build/openshell_openarm_example/test_results/openshell_openarm_example/test_test_bringup.py.xunit.xml: 5 tests, 0 errors, 0 failures, 0 skipped
+build/openshell_openarm_example/test_results/openshell_openarm_example/test_test_safety_filters.py.xunit.xml: 3 tests, 0 errors, 0 failures, 0 skipped
+build/openshell_openarm_example/test_results/openshell_openarm_example/test_test_watchdog.py.xunit.xml: 2 tests, 0 errors, 0 failures, 0 skipped
+build/safety_controllers/Testing/20261129-0856/Test.xml: 1 test, 0 errors, 0 failures, 0 skipped
+build/safety_controllers/test_results/safety_controllers/test_controller_utils.gtest.xml: 5 tests, 0 errors, 0 failures, 0 skipped
+build/safety_filters/Testing/20261129-0856/Test.xml: 1 test, 0 errors, 0 failures, 0 skipped
+build/safety_filters/test_results/safety_filters/test_safety_filters.gtest.xml: 19 tests, 0 errors, 0 failures, 0 skipped
+build/safety_model/Testing/20261129-0856/Test.xml: 1 test, 0 errors, 0 failures, 0 skipped
+build/safety_model/test_results/safety_model/test_robot_model_builder.gtest.xml: 5 tests, 0 errors, 0 failures, 0 skipped
+build/safety_tests/Testing/20261129-0856/Test.xml: 3 tests, 0 errors, 0 failures, 0 skipped
+build/safety_tests/test_results/safety_tests/test_test_safety_chain.py.xunit.xml: 10 tests, 0 errors, 0 failures, 0 skipped
+build/safety_tests/test_results/safety_tests/test_test_startup_refusal.py.xunit.xml: 4 tests, 0 errors, 0 failures, 0 skipped
+build/safety_tests/test_results/safety_tests/test_test_watchdog.py.xunit.xml: 5 tests, 0 errors, 0 failures, 0 skipped
+
+Summary: 67 tests, 0 errors, 0 failures, 0 skipped

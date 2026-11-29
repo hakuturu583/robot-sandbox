@@ -1,0 +1,18 @@
+[package]
+name = "robot-runtime"
+description = "OpenShell Robot Runtime: compose rendering and lifecycle (docker compose)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "openshell-robot"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+dora-integration.workspace = true
+robot-config.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true

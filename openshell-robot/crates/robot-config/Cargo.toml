@@ -1,0 +1,11 @@
+[package]
+name = "robot-config"
+description = "Declarative OpenShell Robot Runtime configuration (runtime.yaml) and validation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true

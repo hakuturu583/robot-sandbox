@@ -1,0 +1,43 @@
+     Running unittests src/lib.rs (target/debug/deps/dora_integration-c06cee2223edad86)
+test tests::link_policy_allow_lists ... ok
+test tests::app_dataflow_only_exposes_configured_ids ... ok
+test tests::checked_in_dataflow_is_up_to_date ... ok
+test tests::command_ack_is_wired_back_to_the_application ... ok
+test tests::robot_dataflow_wires_link_to_command_node ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/robot_compute_driver-25441f1a6b7f80b8)
+test driver::tests::admission_policy_matches_gateway_default_serialization ... ok
+test driver::tests::quantities ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main.rs (target/debug/deps/openshell_robot_driver-c47f042b46c44a53)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/driver_grpc.rs (target/debug/deps/driver_grpc-6b754a6bd13f28ca)
+test unimplemented_optional_rpcs ... ok
+test capabilities_satisfy_gateway_contract ... ok
+test caller_config_refused_when_disabled ... ok
+test validate_rejects_unknown_robot_and_fields ... ok
+test create_watch_ready_then_delete ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running unittests src/lib.rs (target/debug/deps/robot_config-e515bda522705d14)
+test tests::example_is_valid ... ok
+test tests::controller_manager_cannot_be_exposed ... ok
+test tests::invalid_names_rejected ... ok
+test tests::hardware_access_for_application_is_rejected ... ok
+test tests::unknown_fields_rejected ... ok
+test tests::safety_cannot_be_disabled ... ok
+test tests::production_forbids_external_dds ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/robot_runtime-8877382a860fb4eb)
+test tests::ready_logic ... ok
+test tests::application_is_isolated ... ok
+test tests::gpu_only_for_application ... ok
+test tests::ros_network_is_internal_and_not_shared_with_app ... ok
+test tests::devices_only_for_control ... ok
+test tests::start_order_is_control_bridge_app ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running unittests src/main.rs (target/debug/deps/openshell_robot-841c948278465768)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

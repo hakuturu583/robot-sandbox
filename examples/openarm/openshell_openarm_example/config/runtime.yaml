@@ -1,0 +1,88 @@
+# OpenShell Robot Runtime configuration for the OpenArm example (format: openshell-robot v1).
+#
+# This file describes the sandboxes, the Dora transport and the isolation. It does NOT
+# contain safety algorithm settings: those are in the standard ros2_control controller
+# YAML (config/controllers.yaml) used by the control launch file.
+version: 1
+name: openarm
+profile: development
+
+application:
+  image: rsb/openarm-application:latest
+  runtime: openshell
+  gpu: false
+  hardware_access: false
+  ros2_access: false
+  network: none            # the demo agent needs no internet; use `egress` for LLM APIs
+  environment:
+    RSB_SCENARIO: demo
+  resources:
+    cpus: 1.0
+    memory: 1g
+    pids_limit: 256
+
+robotics:
+  image: rsb/openarm-robotics:jazzy
+  ros2:
+    domain_id: 0
+    external_dds: false
+  control:                 # trusted control process (controller_manager + safety + hardware)
+    launch:
+      package: openshell_openarm_example
+      file: mock.launch.py
+    required_controllers: [safety_controller, left_arm_controller, right_arm_controller]
+    devices: []            # real hardware only, e.g. CAN adapters: given ONLY to this process
+    stop_grace_period_s: 10
+  launch: []               # additional ROS 2 nodes (perception, planning, ...)
+  agnocast:
+    enabled: false         # requires the agnocast kernel module on the host
+    ipc_namespace: private
+  realtime:
+    enabled: false
+  resources:
+    cpus: 2.0
+    memory: 2g
+
+transport:
+  type: dora
+  link:
+    max_frame_bytes: 4194304
+  observations:
+    joint_states:
+      topic: /joint_states
+      type: sensor_msgs/msg/JointState
+      max_rate_hz: 50
+    safety_status:           # structured execution feedback (safety_msgs/SafetyStatus)
+      topic: /safety_controller/safety_status
+      type: safety_msgs/msg/SafetyStatus
+  commands:
+    left_arm_trajectory:
+      topic: /left_arm_controller/joint_trajectory
+      type: trajectory_msgs/msg/JointTrajectory
+      max_rate_hz: 100
+      max_bytes: 65536
+      joints: [openarm_left_joint1, openarm_left_joint2, openarm_left_joint3, openarm_left_joint4,
+               openarm_left_joint5, openarm_left_joint6, openarm_left_joint7]
+    right_arm_trajectory:
+      topic: /right_arm_controller/joint_trajectory
+      type: trajectory_msgs/msg/JointTrajectory
+      max_rate_hz: 100
+      max_bytes: 65536
+      joints: [openarm_right_joint1, openarm_right_joint2, openarm_right_joint3, openarm_right_joint4,
+               openarm_right_joint5, openarm_right_joint6, openarm_right_joint7]
+
+  feedback:
+    command_ack: true        # per-message admission result -> observation `command_ack`
+
+safety:
+  required: true
+  controller: safety_controller
+  hardware_access: trusted_only
+
+profiles:
+  development:
+    dynamic_nodes: true
+    external_ros2: optional
+  production:
+    dynamic_nodes: false
+    external_ros2: false
