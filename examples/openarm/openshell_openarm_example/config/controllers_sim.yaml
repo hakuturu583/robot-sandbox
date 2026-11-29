@@ -1,0 +1,38 @@
+# Overlay for the MuJoCo simulation, loaded AFTER config/controllers.yaml.
+# Only what the simulator requires differs; every safety setting is inherited unchanged.
+#   - MuJoCo position actuators expose only `position` command interfaces, so the safety
+#     controller claims position (no velocity/effort interfaces exist that could bypass it).
+#   - Everything runs on simulation time (/clock from mujoco_ros2_control).
+/**:
+  ros__parameters:
+    use_sim_time: true
+    # mujoco_ros2_control plugins (read by the simulator's control node).
+    mujoco_plugins:
+      object_state_publisher:
+        type: mujoco_ros2_control_plugins/FreeJointStatePublisherPlugin
+        frame_id: ""                       # world
+        body_names: [red_cube, blue_cube]
+        topic: /sim/object_states
+        publish_rate: 30.0
+
+safety_controller:
+  ros__parameters:
+    command_interfaces: [position]
+
+# Streamed setpoints (the application interpolates and streams a setpoint 0.1 s ahead):
+# start each new trajectory from the previous desired state instead of the measured one.
+# Otherwise every message re-plans from the measured position and the effective command
+# stays close to it - no grip force on a stalled gripper, no correction of gravity sag of
+# the position actuators. The safety controller still checks the actual tracking error.
+left_arm_controller:
+  ros__parameters:
+    interpolate_from_desired_state: true
+right_arm_controller:
+  ros__parameters:
+    interpolate_from_desired_state: true
+left_gripper_controller:
+  ros__parameters:
+    interpolate_from_desired_state: true
+right_gripper_controller:
+  ros__parameters:
+    interpolate_from_desired_state: true

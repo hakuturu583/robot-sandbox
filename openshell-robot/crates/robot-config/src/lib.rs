@@ -151,6 +151,10 @@ pub struct Ros2 {
     pub external_dds: bool,
     #[serde(default = "default_rmw")]
     pub rmw: String,
+    /// The trusted side runs on simulation time (/clock, e.g. a MuJoCo simulator). The
+    /// command adapter then follows /clock for its staleness check.
+    #[serde(default)]
+    pub use_sim_time: bool,
 }
 
 fn default_rmw() -> String {

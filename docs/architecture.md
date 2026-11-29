@@ -205,6 +205,36 @@ runtime.yaml の `transport.observations/commands` で公開トピックと型�
   ack で理由を返す。
 * 安全停止の解除などの操作は引き続き信頼側のみ (アプリからは不可)。
 
+### 4.5 シミュレーション (MuJoCo) とピック&プレース
+
+`runtime_sim.yaml` では ROS 2 Sandbox の Hardware Plugin を `mujoco_ros2_control/MujocoSystemInterface`
+(RoboStack バイナリ 0.1.2、同じ ros2_control 4.49 系) に置き換える。モデルは OpenArm 公式 MJCF
+(enactic/openarm_mujoco の v2 pedestal、複製せず include) + 机 + キューブ 2 個。
+
+* **指令経路は実機・mock と同一**: JTC → SafetyController (同じフィルタ設定) → MuJoCo の
+  position actuator。`controllers_sim.yaml` はシミュレータに必要な差分のみ (position のみの
+  command interface、`use_sim_time`、物体姿勢の publisher、`interpolate_from_desired_state`)。
+* **シミュレータは信頼側**: `reset_world` / `set_free_joint_state` (物体の瞬間移動) /
+  `set_pause` 等のサービスは制御プロセス内にあり、ブリッジしない。アプリが受け取るのは
+  `runtime_sim.yaml` に列挙した観測 (関節状態、`/sim/object_states`、安全状態、ack) だけで、
+  ハードウェアを「ずる」で動かす経路はない (e2e で確認)。
+* **時刻基準**: ROS の stamp はロボットの時計 (実機/mock = 壁時計、シミュレータ = `/clock`)。
+  JTC は `header.stamp` を開始時刻、SafetyController は指令の鮮度判定に使うため、アプリは
+  観測の stamp からロボットの時計を推定して指令に付ける (`rsb_dora.clock`、遅延分だけ古く
+  見積もる = 保守的)。信頼側の command アダプタは `/clock` があればそれに追従して古い指令を
+  判定する (`robotics.ros2.use_sim_time: true` の時のみ購読。`/clock` の購読は発行者が無くても
+  Dora ROS 2 bridge の指令遅延を約 4 ms 増やすことを計測したため)。壁時計で stamp するとシミュレーションでは JTC が軌道を開始しない
+  (はるか未来の開始時刻になる) ことを結合試験で確認し、この方式にした。
+* **ストリーミング指令**: アプリは補間した目標値を 20 Hz で 0.1 s 先の 1 点として送る
+  (watchdog を満たし続ける)。JTC は新しい軌道を **前回の目標値** から補間する設定にした
+  (`interpolate_from_desired_state`)。実測値から補間すると、把持中の指 (物体で止まる) や重力で
+  たわむ腕では実効指令が実測値に張り付き、把持力も補正も生まれない (試験で発見)。
+* **IK はアプリ側 (非信頼)**: 公式 MJCF を運動学モデルとして使う減衰最小二乗法。指令は関節空間
+  なので、関節制限・速度制限・追従誤差の検査は従来どおり信頼側で行われる。MuJoCo の position
+  actuator は重力補償がなく 0.1 rad 程度たわむため、アプリが実測関節から TCP 誤差を求めて補正する。
+* **閉ループ**: 把持は指が物体で止まったこと、持ち上げは物体の高さ変化で確認し、置く位置は
+  観測した「手の中の物体のずれ」で補正する。結果 (物体の最終位置) も観測で検証する。
+
 ## 5. OpenShell Integration
 
 * 既存拡張点 **External Compute Driver** を使用 (OpenShell 本体・proto は無変更。proto は

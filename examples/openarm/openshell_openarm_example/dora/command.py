@@ -22,11 +22,13 @@ RSB_COMMANDS (JSON): {"<input id>": {"topic": "/right_arm_controller/joint_traje
 import json
 import os
 import sys
+import threading
 import time
 import warnings
 
 from dora import Node, Ros2Context, Ros2NodeOptions, Ros2QosPolicies
 from rsb_dora.ack import ACCEPTED, header_of, make_ack, REJECTED
+from rsb_dora.clock import RobotClock
 from rsb_dora.schemas import bridge_type_name, conform
 from rsb_dora.validate import validate_joint_trajectory
 
@@ -50,6 +52,25 @@ def main():
             ros.create_topic(s['topic'], bridge_type_name(s['type']), qos)), s['type'],
             tuple(s.get('joints') or ()))
 
+    # Trusted robot clock for the staleness check: wall time (real / mock hardware), or
+    # /clock when the robot runs on simulation time (RSB_USE_SIM_TIME=1, from
+    # robotics.ros2.use_sim_time). Only subscribed then: a /clock subscription costs ~4 ms
+    # of command latency in the Dora ROS 2 bridge even without a publisher (measured).
+    clock = RobotClock()
+    if os.environ.get('RSB_USE_SIM_TIME') == '1':
+        clock_sub = ros.create_subscription(ros.create_topic(
+            '/clock', 'rosgraph_msgs/Clock',
+            Ros2QosPolicies(reliable=False, keep_last=1, max_blocking_time=0.1)))
+
+        def follow_clock():
+            while True:
+                m = clock_sub.next()
+                if m is not None:
+                    clock.observe(m.to_pylist()[0].get('clock'))
+                time.sleep(0.05)
+
+        threading.Thread(target=follow_clock, daemon=True).start()
+
     def ack(msg_id, result, reason, header):
         try:
             node.send_output('ack', make_ack(msg_id, 'adapter', result, reason, header))
@@ -68,11 +89,11 @@ def main():
         try:
             msg = conform(event['value'], ros_type)
             if ros_type == 'trajectory_msgs/msg/JointTrajectory':
-                reason = validate_joint_trajectory(msg.to_pylist()[0], joints)
+                reason = validate_joint_trajectory(msg.to_pylist()[0], joints, now=clock.now())
                 if reason:
                     raise ValueError(reason)
             if header[0] > 0:
-                lat.append(time.time() - header[0] - header[1] * 1e-9)
+                lat.append(clock.now() - header[0] - header[1] * 1e-9)
             pub.publish(msg)
             counts['published'] += 1
             ack(event['id'], ACCEPTED, '', header)

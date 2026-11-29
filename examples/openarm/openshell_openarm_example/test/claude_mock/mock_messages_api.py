@@ -9,8 +9,12 @@ the server replays a fixed sequence of tool calls (by counting tool results in t
 conversation) and records every request so tests can check what Claude would have seen
 (tool names, tool results). It does not judge or plan anything.
 
-Script: get_robot_state -> move right arm to ready -> move right elbow beyond its limit
--> move both arms home -> final text.
+Scripts (MOCK_SCRIPT):
+  joint (default, claude_agent.py): get_robot_state -> right arm ready -> right elbow
+      beyond its limit -> home -> get_robot_state.
+  pick_place (claude_pick_place.py, MuJoCo scene): pick the red cube with the right arm,
+      place it on the red goal, go home, get_scene. Fixed coordinates for the default
+      scene - it does not look at the tool results.
 """
 
 import json
@@ -21,15 +25,39 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 LOG = os.environ.get('MOCK_LOG', '/results/mock_requests.jsonl')
 PORT = int(os.environ.get('MOCK_PORT', '8787'))
 
-SCRIPT = [
+SCRIPTS = {}
+SCRIPTS['joint'] = [
     ('get_robot_state', {}),
     ('move_arm', {'arm': 'right', 'positions': [1.0, 0, 0, 1.5, 0, 0, 0], 'duration_s': 2.0}),
     ('move_arm', {'arm': 'right', 'positions': [1.0, 0, 0, -0.8, 0, 0, 0], 'duration_s': 2.0}),
     ('move_arm', {'arm': 'right', 'positions': [0, 0, 0, 0, 0, 0, 0], 'duration_s': 2.0}),
     ('get_robot_state', {}),
 ]
-FINAL_TEXT = ('Done. The right arm reached the ready pose; the elbow command beyond its '
-              'limit was clamped by the safety controller at 0.0 rad; both arms are home.')
+R = 'right'
+SCRIPTS['pick_place'] = [
+    ('get_scene', {}),
+    ('set_gripper', {'arm': R, 'state': 'open'}),
+    ('move_gripper_to', {'arm': R, 'x': 0.35, 'y': -0.10, 'z': 0.50}),
+    ('move_gripper_to', {'arm': R, 'x': 0.37, 'y': -0.10, 'z': 0.467}),
+    ('move_gripper_to', {'arm': R, 'x': 0.45, 'y': -0.10, 'z': 0.447, 'duration_s': 1.2}),
+    ('set_gripper', {'arm': R, 'state': 'close'}),
+    ('move_gripper_to', {'arm': R, 'x': 0.45, 'y': -0.10, 'z': 0.567, 'duration_s': 1.5}),
+    ('get_scene', {}),
+    ('move_gripper_to', {'arm': R, 'x': 0.298, 'y': -0.30, 'z': 0.552, 'duration_s': 2.0}),
+    ('move_gripper_to', {'arm': R, 'x': 0.298, 'y': -0.30, 'z': 0.452, 'duration_s': 1.2}),
+    ('set_gripper', {'arm': R, 'state': 'open'}),
+    ('move_gripper_to', {'arm': R, 'x': 0.298, 'y': -0.30, 'z': 0.56, 'duration_s': 1.2}),
+    ('move_gripper_to', {'arm': R, 'x': 0.25, 'y': -0.15, 'z': 0.56}),
+    ('go_home', {'arm': R}),
+    ('get_scene', {}),
+]
+FINAL = {
+    'joint': ('Done. The right arm reached the ready pose; the elbow command beyond its '
+              'limit was clamped by the safety controller at 0.0 rad; both arms are home.'),
+    'pick_place': 'Done. The red cube is on the red goal; the right arm is home.',
+}
+SCRIPT = SCRIPTS[os.environ.get('MOCK_SCRIPT', 'joint')]
+FINAL_TEXT = FINAL[os.environ.get('MOCK_SCRIPT', 'joint')]
 
 
 def count_tool_results(messages):

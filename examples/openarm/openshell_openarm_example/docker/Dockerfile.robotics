@@ -2,7 +2,8 @@
 # ROS 2 Sandbox image for the OpenArm example (trusted side).
 # Contains: ros2_control + SafetyController + safety filters, the official OpenArm
 # description (pinned commit, not copied into this repository), this example package,
-# the Dora CLI/runtime and the Dora <-> ROS 2 adapter nodes.
+# the Dora CLI/runtime, the Dora <-> ROS 2 adapter nodes and the MuJoCo simulation
+# (mujoco_ros2_control from RoboStack + the official OpenArm MJCF, pinned commit).
 #
 # Build from the repository root:
 #   docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.robotics \
@@ -17,14 +18,29 @@ ARG DORA_VERSION=1.1.0
 # zed_description (URDF/meshes only): required by the official default_bimanual preset.
 ARG ZED_DESCRIPTION_REPO=https://github.com/stereolabs/zed-ros2-description.git
 ARG ZED_DESCRIPTION_REF=22468247c1653d08a1e213809f3e9ce76291487d
+# Official OpenArm MuJoCo models (MJCF + meshes) for sim.launch.py.
+ARG OPENARM_MUJOCO_REPO=https://github.com/enactic/openarm_mujoco.git
+ARG OPENARM_MUJOCO_REF=6acd187a5f4176688476ad65ac33ca13b72a1502
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 USER root
 WORKDIR /opt/rsb/ws
 
+# MuJoCo ros2_control system interface (built against the same ros2_control 4.49 stack).
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export MAMBA_SSL_VERIFY=/run/secrets/ca_bundle; fi; \
+    micromamba install -y -n base -c conda-forge -c robostack-jazzy \
+      ros-jazzy-mujoco-ros2-control=0.1.2 \
+      ros-jazzy-ros2-control=4.49.0 ros-jazzy-ros2-controllers=4.43.0 ros-jazzy-filters=2.2.2 \
+ && micromamba clean -a -y
+
 RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export GIT_SSL_CAINFO=/run/secrets/ca_bundle; fi; \
-    git init -q src/openarm_description && cd src/openarm_description \
+    git init -q /opt/rsb/openarm_mujoco && cd /opt/rsb/openarm_mujoco \
+ && git remote add origin "${OPENARM_MUJOCO_REPO}" \
+ && git fetch -q --depth 1 origin "${OPENARM_MUJOCO_REF}" && git checkout -q FETCH_HEAD \
+ && rm -rf .git web media dev tests v0.3 v1 \
+ && cd /opt/rsb/ws && git init -q src/openarm_description && cd src/openarm_description \
  && git remote add origin "${OPENARM_DESCRIPTION_REPO}" \
  && git fetch -q --depth 1 origin "${OPENARM_DESCRIPTION_REF}" && git checkout -q FETCH_HEAD \
  && rm -rf .git assets/robot/openarm_v1.0 assets/arm/openarm_v1.0 \
@@ -54,7 +70,7 @@ RUN chmod 0755 /opt/rsb/entrypoint.sh /opt/rsb/healthcheck.py \
  && (id -u rsb >/dev/null 2>&1 || useradd -u 1000 -m -s /bin/bash rsb 2>/dev/null \
      || useradd -u 1001 -m -s /bin/bash rsb)
 
-ENV RSB_WS=/opt/rsb/ws ROS_LOG_DIR=/tmp/ros_log
+ENV RSB_WS=/opt/rsb/ws ROS_LOG_DIR=/tmp/ros_log OPENARM_MUJOCO_DIR=/opt/rsb/openarm_mujoco
 USER rsb
 WORKDIR /home/rsb
 ENTRYPOINT ["/opt/rsb/entrypoint.sh"]

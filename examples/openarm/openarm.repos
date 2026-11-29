@@ -1,6 +1,6 @@
 # vcs import src < examples/openarm/openarm.repos
-# Pinned OpenArm sources used by the example (ROS 2 Jazzy). Only openarm_description is
-# needed for mock hardware; openarm_ros2/openarm_can are listed for real hardware.
+# Pinned OpenArm sources used by the example (ROS 2 Jazzy). openarm_description is needed
+# for mock hardware, openarm_mujoco (not a ROS package) for sim.launch.py; openarm_ros2/openarm_can are listed for real hardware.
 repositories:
   openarm_description:
     type: git
@@ -14,3 +14,7 @@ repositories:
     type: git
     url: https://github.com/stereolabs/zed-ros2-description.git
     version: 22468247c1653d08a1e213809f3e9ce76291487d   # 2026-10-07, v0.2.0
+  openarm_mujoco:     # official MJCF for sim.launch.py (set OPENARM_MUJOCO_DIR); not a ROS package
+    type: git
+    url: https://github.com/enactic/openarm_mujoco.git
+    version: 6acd187a5f4176688476ad65ac33ca13b72a1502   # 2026-11, v2 pedestal scenes
