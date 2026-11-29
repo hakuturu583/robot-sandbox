@@ -39,8 +39,8 @@ PHASE_TEXT = {
 
 # ------------------------------------------------------------------ kinematics
 def rpy(r, p, y):
-    cr, sr, cp, sp, cy, sy = map(lambda f: f, (math.cos(r), math.sin(r), math.cos(p),
-                                                math.sin(p), math.cos(y), math.sin(y)))
+    cr, sr, cp, sp = math.cos(r), math.sin(r), math.cos(p), math.sin(p)
+    cy, sy = math.cos(y), math.sin(y)
     return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
                      [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
                      [-sp, cp * sr, cp * cr]])
@@ -113,8 +113,12 @@ t_done = next(e['t'] for e in events if e['event'] == 'scenario_complete') + off
 T0, T1 = t_move - 1.5, t_done + 3.0
 
 ht = np.array([t for t, _, _ in hw])
-def series(key, src):  # noqa: E302
+
+
+def series(key, src):
     return np.array([(h if src == 'hw' else r).get(key, np.nan) for _, h, r in hw])
+
+
 J4_HW, J4_REF = series('openarm_right_joint4/position', 'hw'), series('openarm_right_joint4/position', 'ref')
 J1_HW, J1_REF = series('openarm_right_joint1/position', 'hw'), series('openarm_right_joint1/position', 'ref')
 st = np.array([t for t, _ in saf])

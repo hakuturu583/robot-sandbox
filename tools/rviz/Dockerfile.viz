@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1.7
+# Development-only visualisation image: robotics image + RViz2 + Mesa software rendering.
+# Runs on the trusted side (joins the ROS 2 Sandbox network namespace), never in the
+# Application Sandbox.
+ARG ROBOTICS_IMAGE=rsb/openarm-robotics:jazzy
+FROM ${ROBOTICS_IMAGE}
+USER root
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export MAMBA_SSL_VERIFY=/run/secrets/ca_bundle; fi; \
+    micromamba install -y -n base -c conda-forge -c robostack-jazzy \
+      ros-jazzy-rviz2 ros-jazzy-rviz-default-plugins mesalib libglu xorg-libxext xorg-libxrender \
+ && micromamba clean -a -y
+USER rsb
