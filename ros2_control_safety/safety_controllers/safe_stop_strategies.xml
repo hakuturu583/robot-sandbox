@@ -1,0 +1,10 @@
+<library path="safety_controllers">
+  <class name="safety_controllers/HoldPositionStop" type="safety_controllers::HoldPositionStop"
+         base_class_type="safety_controllers::SafeStopStrategy">
+    <description>Hold the position measured when the safe stop is entered.</description>
+  </class>
+  <class name="safety_controllers/ZeroVelocityStop" type="safety_controllers::ZeroVelocityStop"
+         base_class_type="safety_controllers::SafeStopStrategy">
+    <description>Command zero velocity (and hold position if commanded).</description>
+  </class>
+</library>

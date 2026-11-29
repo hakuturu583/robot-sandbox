@@ -1,0 +1,30 @@
+<library path="safety_filters">
+  <class name="safety_filters/FiniteValueFilter" type="safety_filters::FiniteValueFilter"
+         base_class_type="filters::FilterBase&lt;safety_interfaces::SafetyFrame&gt;">
+    <description>Rejects NaN/Inf commands; requests a safe stop on NaN/Inf state.</description>
+  </class>
+  <class name="safety_filters/RangeLimitFilter" type="safety_filters::RangeLimitFilter"
+         base_class_type="filters::FilterBase&lt;safety_interfaces::SafetyFrame&gt;">
+    <description>Keeps commands within model (URDF/ros2_control/joint_limits) limits.</description>
+  </class>
+  <class name="safety_filters/RateLimitFilter" type="safety_filters::RateLimitFilter"
+         base_class_type="filters::FilterBase&lt;safety_interfaces::SafetyFrame&gt;">
+    <description>Limits the per-cycle change of a command interface.</description>
+  </class>
+  <class name="safety_filters/VelocityLimitFilter" type="safety_filters::VelocityLimitFilter"
+         base_class_type="filters::FilterBase&lt;safety_interfaces::SafetyFrame&gt;">
+    <description>Limits commanded and implied joint velocity.</description>
+  </class>
+  <class name="safety_filters/WatchdogFilter" type="safety_filters::WatchdogFilter"
+         base_class_type="filters::FilterBase&lt;safety_interfaces::SafetyFrame&gt;">
+    <description>Detects interruption of external commands (trusted ingress receipt time).</description>
+  </class>
+  <class name="safety_filters/FreshnessFilter" type="safety_filters::FreshnessFilter"
+         base_class_type="filters::FilterBase&lt;safety_interfaces::SafetyFrame&gt;">
+    <description>Rejects stale (or future dated) commands.</description>
+  </class>
+  <class name="safety_filters/TrackingErrorFilter" type="safety_filters::TrackingErrorFilter"
+         base_class_type="filters::FilterBase&lt;safety_interfaces::SafetyFrame&gt;">
+    <description>Detects divergence between commanded and measured position.</description>
+  </class>
+</library>
