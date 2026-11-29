@@ -67,8 +67,7 @@ safety_controller:
       filter2:
         name: range
         type: safety_filters/RangeLimitFilter
-        params:
-          margin: 0.01
+        # no margin: the mock hardware starts exactly on the joint4 / finger limits (0.0)
       filter3:
         name: velocity
         type: safety_filters/VelocityLimitFilter

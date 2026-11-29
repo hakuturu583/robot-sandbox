@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+# Copyright 2026 The robot-sandbox Authors
+# SPDX-License-Identifier: Apache-2.0
+"""ROS 2 -> Dora observation node (runs in the trusted ROS 2 Sandbox).
+
+Uses the standard Dora ROS 2 bridge (dora.Ros2Context) to subscribe to the ROS 2 topics
+listed in RSB_OBSERVATIONS and forwards them as Dora outputs with the same ids.
+
+RSB_OBSERVATIONS (JSON): {"<output id>": {"topic": "/joint_states",
+                                          "type": "sensor_msgs/msg/JointState",
+                                          "max_rate_hz": 50}, ...}
+"""
+
+import json
+import os
+import queue
+import threading
+import time
+import warnings
+
+from dora import Node, Ros2Context, Ros2NodeOptions, Ros2QosPolicies
+
+warnings.filterwarnings('ignore', message='dora-rs ROS2 Bridge is unstable')
+
+
+def bridge_type(ros_type):
+    p = ros_type.split('/')
+    return f'{p[0]}/{p[2]}' if len(p) == 3 else ros_type
+
+
+def main():
+    spec = json.loads(os.environ['RSB_OBSERVATIONS'])
+    node = Node()  # create the Dora node before the ROS 2 context (Dora recommendation)
+    ros_paths = [p for p in os.environ.get('AMENT_PREFIX_PATH', '').split(':') if p][-1:]
+    ctx = Ros2Context(ros_paths=[os.path.join(p, 'share') for p in ros_paths] or None)
+    ros = ctx.new_node('rsb_observation', '/rsb_dora', Ros2NodeOptions(rosout=False))
+    q = queue.Queue(maxsize=1024)
+
+    def poll(out_id, sub, period):
+        last = 0.0
+        while True:
+            msg = sub.next()
+            if msg is None:
+                continue
+            now = time.monotonic()
+            if period and now - last < period:
+                continue  # throttle high rate topics
+            last = now
+            try:
+                q.put_nowait((out_id, msg))
+            except queue.Full:
+                pass
+
+    for out_id, s in spec.items():
+        qos = Ros2QosPolicies(reliable=bool(s.get('reliable', True)), max_blocking_time=0.1)
+        sub = ros.create_subscription(ros.create_topic(s['topic'], bridge_type(s['type']), qos))
+        rate = float(s.get('max_rate_hz', 0) or 0)
+        threading.Thread(target=poll, args=(out_id, sub, 1.0 / rate if rate > 0 else 0.0),
+                         daemon=True).start()
+
+    while True:
+        event = node.next(timeout=0.005)
+        if event is not None and event['type'] == 'STOP':
+            break
+        while True:
+            try:
+                out_id, msg = q.get_nowait()
+            except queue.Empty:
+                break
+            node.send_output(out_id, msg)
+
+
+if __name__ == '__main__':
+    main()

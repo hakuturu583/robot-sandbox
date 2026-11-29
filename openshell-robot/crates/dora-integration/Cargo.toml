@@ -1,0 +1,12 @@
+[package]
+name = "dora-integration"
+description = "Generates the Dora dataflows and link policy of an OpenShell Robot Runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+robot-config.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true

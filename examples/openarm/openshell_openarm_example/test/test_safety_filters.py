@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from common import ARM, HOME, launch_description, wait_ready  # noqa: E402
 from safety_tests.helpers import SafetyTestClient, stream_goal  # noqa: E402
 
-J4_MIN = 0.0 + 0.01        # URDF lower limit + RangeLimitFilter margin
+J4_MIN = 0.0               # URDF lower limit of openarm_right_joint4
 J1_VMAX = 1.0              # joint_limits parameter (URDF allows 16.755 rad/s)
 
 

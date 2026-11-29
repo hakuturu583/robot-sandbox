@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1.7
+# Application Sandbox image (untrusted side): Python + Dora runtime + the application only.
+# No ROS 2, no hardware tools. It talks to the robot exclusively through the Dora link.
+#
+# Build from the repository root:
+#   docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application \
+#     -t rsb/openarm-application:latest .
+FROM mambaorg/micromamba:2.3.3
+
+ARG DORA_VERSION=1.1.0
+USER root
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export MAMBA_SSL_VERIFY=/run/secrets/ca_bundle; fi; \
+    micromamba install -y -n base -c conda-forge python=3.12 pip pyarrow=21 \
+ && micromamba clean -a -y
+ENV PATH=/opt/conda/bin:$PATH
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export PIP_CERT=/run/secrets/ca_bundle; fi; \
+    pip install --no-cache-dir "dora-rs==${DORA_VERSION}" "dora-rs-cli==${DORA_VERSION}"
+COPY openshell-robot/python /opt/rsb/python
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ -f /run/secrets/ca_bundle ]; then export PIP_CERT=/run/secrets/ca_bundle; fi; \
+    pip install --no-cache-dir --no-deps /opt/rsb/python
+COPY examples/openarm/openshell_openarm_example/dora/agent.py /opt/rsb/app/agent.py
+RUN chmod 0755 /opt/rsb/app/agent.py && useradd -u 1500 -m -s /usr/sbin/nologin agent
+USER agent
+WORKDIR /home/agent
+# The runtime mounts the generated application dataflow at /etc/rsb/app_dataflow.yaml.
+CMD ["dora", "run", "/etc/rsb/app_dataflow.yaml"]
