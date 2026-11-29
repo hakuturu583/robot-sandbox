@@ -67,7 +67,8 @@ tests/                   E2E・OpenShell gateway・性能テスト
 docs/                    このドキュメント (MkDocs)
 ```
 
-ドキュメントのローカル表示:
+公開版: <https://hakuturu583.github.io/robot-sandbox/> (main への push で GitHub Actions が更新)。
+ローカル表示:
 
 ```bash
 pip install "mkdocs-material==9.6.*"

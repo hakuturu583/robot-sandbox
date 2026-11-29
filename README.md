@@ -78,7 +78,8 @@ MuJoCo シミュレーションでのピック&プレース (`config/runtime_sim
 | MuJoCo シミュレーションでのピック&プレース (両腕, 物体あり, 非常停止デモ) | ✅ `runtime_sim.yaml` (スクリプト) / `runtime_claude_sim.yaml` (Claude, モック API で結合試験) |
 | Agnocast / 実機 / シミュレーター | 未実施 (理由は test-report) |
 
-ドキュメント (MkDocs): `pip install "mkdocs-material==9.6.*" && mkdocs serve` — チュートリアル・構成図・リファレンス。
+ドキュメント: **https://hakuturu583.github.io/robot-sandbox/** (チュートリアル・構成図・リファレンス。
+ローカル表示は `pip install "mkdocs-material==9.6.*" && mkdocs serve`)
 
 詳細: [Architecture](docs/architecture.md) · [Test Report](docs/test-report.md) ·
 [Performance Report](docs/performance-report.md)
