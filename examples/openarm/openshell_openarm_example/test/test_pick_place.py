@@ -33,7 +33,7 @@ def run(tmp_path_factory):
     try:
         s.wait_event('done', timeout=150)
         services = s.ros('ros2', 'service', 'list', '--no-daemon', '--spin-time', '5',
-                          timeout=60).stdout.split()
+                         timeout=60).stdout.split()
         yield {'events': s.agent_events(), 'query': s.query(), 'status': s.status(),
                'services': services, 'stack': s}
     finally:

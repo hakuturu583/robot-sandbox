@@ -187,3 +187,14 @@ def test_robot_clock_follows_observation_stamps():
     assert 60.0 < c.now() < 60.2
     c.observe({'sec': 5, 'nanosec': 0})                # reset (jump) re-anchors immediately
     assert abs(c.now() - 5.0) < 0.05
+
+
+def test_robot_clock_ignores_latency_jitter():
+    import time
+    from rsb_dora.clock import RobotClock
+    c = RobotClock()
+    t = time.time_ns()
+    # three observations of the same instant: 2 ms, 150 ms and 40 ms late
+    for late_ns in (2_000_000, 150_000_000, 40_000_000):
+        c.observe({'sec': (t - late_ns) // 1_000_000_000, 'nanosec': (t - late_ns) % 1_000_000_000})
+    assert abs(c.now_ns() - time.time_ns()) < 20_000_000   # follows the least late sample

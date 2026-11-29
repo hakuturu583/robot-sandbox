@@ -12,6 +12,7 @@
   and "what the robot actually does" are visually distinct.
 """
 
+import os
 import xml.etree.ElementTree as ET
 
 from geometry_msgs.msg import Point, Pose, Quaternion
@@ -24,6 +25,10 @@ from trajectory_msgs.msg import JointTrajectory
 from visualization_msgs.msg import Marker, MarkerArray
 
 GHOST = (1.0, 0.55, 0.05, 0.55)
+# Show the ghost only when the request differs from the actual pose by more than this
+# [rad]. In the MuJoCo simulation the position actuators sag (and the application commands
+# beyond the target to compensate), so tools/sim_video uses a larger threshold.
+GHOST_THRESHOLD = float(os.environ.get('RSB_GHOST_THRESHOLD', '0.03'))
 
 
 def rpy_to_quat(r, p, y):
@@ -114,7 +119,8 @@ class Helper(Node):
 
     def deviates(self, side):
         names = [f'openarm_{side}_joint{i}' for i in range(1, 8)]
-        return any(abs(self.last.get(n, 0.0) - self.actual.get(n, 0.0)) > 0.03 for n in names)
+        return any(abs(self.last.get(n, 0.0) - self.actual.get(n, 0.0)) > GHOST_THRESHOLD
+                   for n in names)
 
     def publish_ghost(self):
         # Only show the orange ghost of an arm while the request differs from what the

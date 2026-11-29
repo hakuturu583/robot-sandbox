@@ -1,0 +1,93 @@
+site_name: OpenShell Robot Runtime
+site_description: AI エージェント / VLA を安全制約付きでロボットにつなぐ実行基盤
+repo_url: https://github.com/hakuturu583/robot-sandbox
+repo_name: hakuturu583/robot-sandbox
+edit_uri: edit/main/docs/
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  language: ja
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - content.code.copy
+    - content.tabs.link
+    - search.suggest
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: deep orange
+      toggle:
+        icon: material/weather-night
+        name: ダークモード
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: deep orange
+      toggle:
+        icon: material/weather-sunny
+        name: ライトモード
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search:
+      lang: ja
+
+validation:
+  links:
+    # Reports link to raw result files (e.g. test-logs/) that are not pages.
+    unrecognized_links: info
+    anchors: warn
+
+nav:
+  - ホーム: index.md
+  - チュートリアル:
+      - tutorials/index.md
+      - 1. 準備 (イメージのビルド): tutorials/setup.md
+      - 2. mock ハードウェアで動かす: tutorials/mock-demo.md
+      - 3. MuJoCo でピック&プレース: tutorials/pick-and-place.md
+      - 4. Claude に操作させる: tutorials/claude.md
+      - 5. 自分のアプリを書く: tutorials/write-an-app.md
+      - 6. 安全フィルタを設定する: tutorials/safety-config.md
+  - アーキテクチャ:
+      - architecture/index.md
+      - 指令と安全の経路: architecture/safety-path.md
+      - 隔離と通信: architecture/isolation.md
+      - シミュレーション: architecture/simulation.md
+      - 詳細設計: architecture.md
+  - リファレンス:
+      - runtime.yaml: reference/runtime-yaml.md
+      - アプリのインターフェース: reference/app-interface.md
+      - 安全フィルタ: reference/safety-filters.md
+  - レポート:
+      - テストレポート: test-report.md
+      - 性能レポート: performance-report.md

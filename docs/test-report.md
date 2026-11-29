@@ -31,10 +31,11 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 |---|---|---|---|
 | 1 | colcon (C++ unit + ROS 2 launch tests, mock hardware) | `colcon build --cmake-args -GNinja && colcon test --packages-skip openarm_description zed_description && colcon test-result --all` | **67 tests, 0 failures** |
 | 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **27 passed**, clippy clean |
-| 3 | Python link / schemas / ack / validation | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **12 passed** |
-| 4 | Container E2E + Isolation + Claude Agent SDK node + MuJoCo pick-and-place | `tests/run_e2e.sh` | **32 passed** (277 s, 2 回連続) |
+| 3 | Python link / schemas / ack / validation | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **13 passed** |
+| 4 | Container E2E + Isolation + Claude Agent SDK node + MuJoCo pick-and-place + 安全デモ | `tests/run_e2e.sh` | **36 passed** (352 s) — 下記の不安定さを修正後の連続実行: 36 passed / 35+1 failed (`test_claude_agent` の判定が厳しすぎた → 修正後は単体で再確認) / 36 passed |
 | 5 | Real OpenShell gateway + driver | `OPENSHELL_BIN=... tests/run_openshell_gateway.sh` | **Partial** (下記) |
 | 6 | Performance | `python3 tests/perf/run_perf.py` | [performance-report.md](performance-report.md) |
+| 8 | ドキュメント (MkDocs, strict) + Mermaid 図 16 個の描画確認 | `mkdocs build --strict` | ✅ |
 | 7 | Python lint | `flake8 --max-line-length 110 ...` | clean |
 
 ### 2.1 Standard Compatibility (16.1)
@@ -107,6 +108,7 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 | 把持を指の停止で、持ち上げを物体の高さで確認 | ✅ (同上) |
 | 全 24 ステップが reached/opened/closed、安全停止なし、グリッパ含む全コントローラ active | ✅ (同上) |
 | シミュレータのサービス (reset_world / set_free_joint_state) は信頼側にのみ存在、app は network none・ROS なし | ✅ (同上) |
+| 安全デモ (`test_safety_demo.py`): AI のハング → 1 s 未満で SAFE_STOP (両腕)、ラッチ中に AI が ~1 rad の動作を 3 s 押し続けても移動 < 0.05 rad、信頼側のリセット後に両腕が中断ステップから再開して両キューブ配置、速すぎる指令に VELOCITY_LIMIT、上腕 2.6 rad 指令は 1.5708 rad で POSITION_LIMIT | ✅ |
 | Claude 版: ツールは `mcp__robot__{get_scene,move_gripper_to,set_gripper,go_home}` のみ、モックのツール列で赤キューブがゴールへ (`test_claude_pick_place.py`) | ✅ |
 
 開発中に見つけて直した問題: 壁時計 stamp だとシミュレーション時刻の JTC が軌道を開始しない
@@ -116,6 +118,17 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 物体を持った持ち上げで TCP が 3 cm 届かないのに `reached` と報告 (→ 補正の姿勢フォールバックと
 2 cm 超は `not_reached`)、command アダプタの `/clock` 購読が **mock でも** 指令遅延を p50 4.5 → 11.4 ms に
 悪化させていた (A/B 計測で特定 → `robotics.ros2.use_sim_time: true` の構成でのみ購読、修正後 p50 4.9 ms)。
+安全デモ追加時に見つけて直した不安定さ: (1) 停止から再開した直後の手先補正が収束しない
+(補正を累積していなかった)、(2) 関節のたわみ上限 0.25 rad が手首のたわみ (~0.26 rad) と
+ぎりぎり (→ 0.35 rad、届かない場合は補正後の手先誤差 2 cm で判定)、(3) 全体実行中に
+Claude シミュレーション版の指令が全部「終了時刻が過去」で拒否された回が 1 回
+(原因の特定に必要なログがなく未特定。アプリのロボット時計推定が観測遅延の分だけ遅れる
+仕組みのため、直近 0.3 s で最も遅延の小さいサンプルを使う推定に変更し、E2E の各スタックは
+終了時にコンテナのログを結果に保存するようにした)、(4) 保存したログで、信頼側の観測ノード
+(Dora の ROS 2 ブリッジ = RustDDS) が **起動から何も受信しない** 回を確認 (シミュレータは正常に
+publish しており DDS の discovery 失敗と判断)。以前の原因未特定の失敗もこれと整合する。観測ノードは
+10 s 何も受信しなければ DDS 参加者を作り直す (最大 5 回) ようにした。
+
 E2E 全体実行の経過: 1 回目 4 failed / 4 errors (詳細ログ未取得、原因未特定)、2 回目 32 passed、
 3 回目 mock 系 2 件失敗 (stale 判定・イベント混入 = 上記の指令遅延悪化と整合)、遅延修正後は
 2 回連続 32 passed。sim テスト単体は 3 回連続 + CPU 全コア負荷下でも成功。

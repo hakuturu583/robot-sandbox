@@ -25,6 +25,17 @@ jobs:
       # Configuration validation of the shipped example + generated dataflow up to date
       - run: cargo run -q -p robot-runtime -- validate ../examples/openarm/openshell_openarm_example/config/runtime.yaml
 
+  docs:
+    name: Documentation (MkDocs, strict)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "mkdocs-material==9.6.*"
+      - run: mkdocs build --strict
+
   python:
     name: Dora link unit tests + lint
     runs-on: ubuntu-24.04

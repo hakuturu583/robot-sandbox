@@ -14,6 +14,7 @@ RSB_OBSERVATIONS (JSON): {"<output id>": {"topic": "/joint_states",
 import json
 import os
 import queue
+import sys
 import threading
 import time
 import warnings
@@ -33,18 +34,19 @@ def main():
     node = Node()  # create the Dora node before the ROS 2 context (Dora recommendation)
     # All prefixes: workspace packages (e.g. safety_msgs) + the ROS 2 installation.
     prefixes = [p for p in os.environ.get('AMENT_PREFIX_PATH', '').split(':') if p]
-    ctx = Ros2Context(ros_paths=[os.path.join(p, 'share') for p in prefixes] or None)
-    ros = ctx.new_node('rsb_observation', '/rsb_dora', Ros2NodeOptions(rosout=False))
+    ros_paths = [os.path.join(p, 'share') for p in prefixes] or None
     q = queue.Queue(maxsize=1024)
+    state = {'generation': 0, 'last_rx': 0.0, 'keep': []}
 
-    def poll(out_id, sub, period):
+    def poll(gen, out_id, sub, period):
         last = 0.0
-        while True:
+        while state['generation'] == gen:
             msg = sub.next()
             if msg is None:
                 time.sleep(0.001)  # next() does not block when idle: avoid a busy loop
                 continue
             now = time.monotonic()
+            state['last_rx'] = now
             if period and now - last < period * 0.9:
                 continue  # throttle high rate topics (10 % jitter tolerance)
             last = now
@@ -53,14 +55,35 @@ def main():
             except queue.Full:
                 pass
 
-    for out_id, s in spec.items():
-        qos = Ros2QosPolicies(reliable=bool(s.get('reliable', True)), max_blocking_time=0.1)
-        sub = ros.create_subscription(ros.create_topic(s['topic'], bridge_type(s['type']), qos))
-        rate = float(s.get('max_rate_hz', 0) or 0)
-        threading.Thread(target=poll, args=(out_id, sub, 1.0 / rate if rate > 0 else 0.0),
-                         daemon=True).start()
+    def subscribe():
+        """(Re)create the DDS participant and the subscriptions (a new generation)."""
+        state['generation'] += 1
+        gen = state['generation']
+        ctx = Ros2Context(ros_paths=ros_paths)
+        ros = ctx.new_node(f'rsb_observation_{gen}', '/rsb_dora', Ros2NodeOptions(rosout=False))
+        state['keep'] = [ctx, ros]           # keep the participant alive
+        for out_id, s in spec.items():
+            qos = Ros2QosPolicies(reliable=bool(s.get('reliable', True)), max_blocking_time=0.1)
+            sub = ros.create_subscription(ros.create_topic(s['topic'], bridge_type(s['type']), qos))
+            state['keep'].append(sub)
+            rate = float(s.get('max_rate_hz', 0) or 0)
+            threading.Thread(target=poll, args=(gen, out_id, sub, 1.0 / rate if rate > 0 else 0.0),
+                             daemon=True).start()
+        state['since'] = time.monotonic()
 
+    subscribe()
+    retries = 0
     while True:
+        # Discovery between the bridge's DDS participant and the ROS 2 graph has been seen
+        # to fail occasionally (nothing at all received). The trusted topics (joint_states,
+        # safety status) are always published, so silence means the participant is broken:
+        # recreate it (bounded number of times).
+        if (state['last_rx'] < state['since'] and time.monotonic() - state['since'] > 10.0
+                and retries < 5):
+            retries += 1
+            print(f'observation: nothing received for 10 s, recreating the ROS 2 participant '
+                  f'(retry {retries})', file=sys.stderr, flush=True)
+            subscribe()
         event = node.next(timeout=0.002)
         if event is not None and event['type'] == 'STOP':
             break
