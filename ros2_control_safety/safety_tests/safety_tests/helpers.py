@@ -180,3 +180,14 @@ class SafetyTestClient(Node):
 
 def finite(x):
     return x is not None and math.isfinite(x)
+
+
+def stream_goal(client, goal, seconds, duration, rate=20.0):
+    """Agent-like command streaming: fresh header stamp on every message, same absolute
+    goal time (so a watchdog sees a live command source and the motion still converges)."""
+    t_goal = time.monotonic() + duration
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        remaining = max(t_goal - time.monotonic(), 0.05)
+        client.send_trajectory(goal, remaining, stamp=client.get_clock().now().to_msg())
+        client.spin_for(1.0 / rate)

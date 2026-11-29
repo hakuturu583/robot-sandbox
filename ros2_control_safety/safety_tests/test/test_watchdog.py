@@ -20,7 +20,7 @@ import launch_testing.actions
 import pytest
 import rclpy
 
-from safety_tests.helpers import SafetyTestClient
+from safety_tests.helpers import SafetyTestClient, stream_goal
 
 JOINTS = ['joint1', 'joint2']
 
@@ -35,16 +35,6 @@ def generate_test_description():
                 share, 'config', 'two_joint_watchdog.yaml')}.items()),
         launch_testing.actions.ReadyToTest(),
     ])
-
-
-def stream_goal(c, goal, seconds, duration, rate=20.0):
-    """Agent-like streaming: fresh stamp each message, same absolute goal time."""
-    t_goal = time.monotonic() + duration
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        remaining = max(t_goal - time.monotonic(), 0.05)
-        c.send_trajectory(goal, remaining, stamp=c.get_clock().now().to_msg())
-        c.spin_for(1.0 / rate)
 
 
 class TestWatchdog(unittest.TestCase):
