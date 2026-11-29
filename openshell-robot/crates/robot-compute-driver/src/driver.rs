@@ -27,6 +27,7 @@ use tokio_stream::Stream;
 use tonic::{Request, Response, Status};
 
 /// Generated code; module nesting mirrors the proto packages (openshell.<x>.v1).
+#[allow(clippy::doc_lazy_continuation, clippy::doc_overindented_list_items, clippy::large_enum_variant)]
 pub mod proto {
     pub mod openshell {
         pub mod compute {
@@ -199,7 +200,13 @@ pub struct RobotDriver {
 pub fn sanitize(id: &str) -> String {
     let s: String = id
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
         .collect();
     s.trim_matches('-').chars().take(40).collect()
 }
@@ -213,7 +220,9 @@ fn struct_to_json(s: &prost_types::Struct) -> serde_json::Value {
             Some(Kind::StringValue(s)) => serde_json::json!(s),
             Some(Kind::BoolValue(b)) => serde_json::json!(b),
             Some(Kind::StructValue(s)) => struct_to_json(s),
-            Some(Kind::ListValue(l)) => serde_json::Value::Array(l.values.iter().map(val).collect()),
+            Some(Kind::ListValue(l)) => {
+                serde_json::Value::Array(l.values.iter().map(val).collect())
+            }
         }
     }
     serde_json::Value::Object(s.fields.iter().map(|(k, v)| (k.clone(), val(v))).collect())
@@ -237,7 +246,14 @@ fn parse_mem(q: &str) -> Option<String> {
     if q.is_empty() {
         return None;
     }
-    for (suf, d) in [("Gi", "g"), ("Mi", "m"), ("Ki", "k"), ("G", "g"), ("M", "m"), ("K", "k")] {
+    for (suf, d) in [
+        ("Gi", "g"),
+        ("Mi", "m"),
+        ("Ki", "k"),
+        ("G", "g"),
+        ("M", "m"),
+        ("K", "k"),
+    ] {
         if let Some(n) = q.strip_suffix(suf) {
             return n.parse::<u64>().ok().map(|n| format!("{n}{d}"));
         }
@@ -278,7 +294,10 @@ impl RobotDriver {
 
     /// Build the robot runtime configuration for a sandbox request. Only the
     /// application side is influenced by the caller.
-    pub fn plan_for(&self, sb: &DriverSandbox) -> Result<(RuntimeConfig, robot_runtime::Plan, String)> {
+    pub fn plan_for(
+        &self,
+        sb: &DriverSandbox,
+    ) -> Result<(RuntimeConfig, robot_runtime::Plan, String)> {
         let spec = sb.spec.as_ref().ok_or_else(|| anyhow!("missing spec"))?;
         let tmpl = spec.template.clone().unwrap_or_default();
         let caller: CallerConfig = match &tmpl.driver_config {
@@ -290,12 +309,13 @@ impl RobotDriver {
             }
             _ => CallerConfig::default(),
         };
-        let robot = caller.robot.unwrap_or_else(|| self.cfg.default_robot.clone());
-        let path = self
-            .cfg
-            .robots
-            .get(&robot)
-            .ok_or_else(|| anyhow!("unknown robot '{robot}' (not registered by the operator)"))?;
+        let robot = caller
+            .robot
+            .unwrap_or_else(|| self.cfg.default_robot.clone());
+        let path =
+            self.cfg.robots.get(&robot).ok_or_else(|| {
+                anyhow!("unknown robot '{robot}' (not registered by the operator)")
+            })?;
         let mut rc = RuntimeConfig::load(path)?;
         rc.name = format!("osr-{}", sanitize(&sb.id));
         if !tmpl.image.trim().is_empty() {
@@ -312,7 +332,11 @@ impl RobotDriver {
                 rc.application.resources.memory = Some(m);
             }
         }
-        if let Some(gpu) = spec.resource_requirements.as_ref().and_then(|r| r.gpu.as_ref()) {
+        if let Some(gpu) = spec
+            .resource_requirements
+            .as_ref()
+            .and_then(|r| r.gpu.as_ref())
+        {
             rc.application.gpu = gpu.count.unwrap_or(1) > 0;
         }
         // OpenShell bind mounts of the registered robot are operator-owned; never let a
@@ -324,7 +348,10 @@ impl RobotDriver {
         labels.insert(SANDBOX_ID_LABEL.into(), sb.id.clone());
         labels.insert(SANDBOX_NAME_LABEL.into(), sb.name.clone());
         labels.insert("openshell.ai/sandbox-attachable".into(), "true".into());
-        labels.insert("openshell.ai/sandbox-attachable-workspace".into(), sb.workspace.clone());
+        labels.insert(
+            "openshell.ai/sandbox-attachable-workspace".into(),
+            sb.workspace.clone(),
+        );
         let mut app_env: BTreeMap<String, String> = tmpl.environment.clone().into_iter().collect();
         app_env.extend(spec.environment.clone());
         // Never forward the gateway token into the untrusted application: no supervisor
@@ -335,7 +362,12 @@ impl RobotDriver {
         std::fs::create_dir_all(&dir)?;
         let plan = robot_runtime::render(
             &rc,
-            &RenderOptions { project: Some(rc.name.clone()), state_dir: dir, labels, app_env },
+            &RenderOptions {
+                project: Some(rc.name.clone()),
+                state_dir: dir,
+                labels,
+                app_env,
+            },
         )?;
         Ok((rc, plan, robot))
     }
@@ -344,9 +376,21 @@ impl RobotDriver {
         let exp: Vec<&str> = r.expected.iter().map(|s| s.as_str()).collect();
         match r.lifecycle {
             // Reason strings must be in the gateway's transient list while not terminal.
-            Lifecycle::Provisioning => ("False".into(), "ContainerStarting".into(), r.message.clone()),
-            Lifecycle::Failed => ("False".into(), "ProvisioningFailed".into(), r.message.clone()),
-            Lifecycle::Stopped => ("False".into(), "Stopped".into(), "robot sandbox stopped".into()),
+            Lifecycle::Provisioning => (
+                "False".into(),
+                "ContainerStarting".into(),
+                r.message.clone(),
+            ),
+            Lifecycle::Failed => (
+                "False".into(),
+                "ProvisioningFailed".into(),
+                r.message.clone(),
+            ),
+            Lifecycle::Stopped => (
+                "False".into(),
+                "Stopped".into(),
+                "robot sandbox stopped".into(),
+            ),
             Lifecycle::Running => {
                 if robot_runtime::is_ready(states, &exp) {
                     (
@@ -355,10 +399,17 @@ impl RobotDriver {
                         "safety controller active, bridge and application running".into(),
                     )
                 } else if !robot_runtime::is_ready(states, &["robot-control"]) {
-                    ("False".into(), "HealthcheckStarting".into(),
-                     "trusted control process (safety controller) not healthy yet".into())
+                    (
+                        "False".into(),
+                        "HealthcheckStarting".into(),
+                        "trusted control process (safety controller) not healthy yet".into(),
+                    )
                 } else {
-                    ("False".into(), "DependenciesNotReady".into(), format!("application not running: {states:?}"))
+                    (
+                        "False".into(),
+                        "DependenciesNotReady".into(),
+                        format!("application not running: {states:?}"),
+                    )
                 }
             }
         }
@@ -406,15 +457,19 @@ impl RobotDriver {
 
     async fn publish(self: &Arc<Self>, r: &Record) {
         let sb = self.snapshot(r).await;
-        let cond = sb.status.as_ref().map(|s| s.conditions[0].clone()).unwrap_or_default();
+        let cond = sb
+            .status
+            .as_ref()
+            .map(|s| s.conditions[0].clone())
+            .unwrap_or_default();
         let key = (cond.status.clone(), cond.reason.clone());
         let mut pubd = self.published.lock().await;
         if pubd.get(&r.id) != Some(&key) {
             pubd.insert(r.id.clone(), key);
             let _ = self.events.send(WatchSandboxesEvent {
-                payload: Some(watch_sandboxes_event::Payload::Sandbox(WatchSandboxesSandboxEvent {
-                    sandbox: Some(sb),
-                })),
+                payload: Some(watch_sandboxes_event::Payload::Sandbox(
+                    WatchSandboxesSandboxEvent { sandbox: Some(sb) },
+                )),
             });
         }
     }
@@ -453,8 +508,12 @@ impl RobotDriver {
             // is no OpenShell supervisor inside the robot sandbox (see docs).
             driver_reports_runtime_readiness: true,
             resource_capabilities: Some(ResourceCapabilities {
-                cpu: Some(CpuResourceCapabilities { limit_supported: true }),
-                memory: Some(MemoryResourceCapabilities { limit_supported: true }),
+                cpu: Some(CpuResourceCapabilities {
+                    limit_supported: true,
+                }),
+                memory: Some(MemoryResourceCapabilities {
+                    limit_supported: true,
+                }),
                 gpu: Some(GpuResourceCapabilities {
                     default_selection_supported: true,
                     count_selection_supported: false,
@@ -493,15 +552,21 @@ impl ComputeDriver for Arc<RobotDriver> {
         &self,
         _r: Request<AuthenticateSandboxRequest>,
     ) -> Result<Response<AuthenticateSandboxResponse>, Status> {
-        Err(Status::unimplemented("sandbox authentication is not supported"))
+        Err(Status::unimplemented(
+            "sandbox authentication is not supported",
+        ))
     }
 
     async fn validate_sandbox_create(
         &self,
         r: Request<ValidateSandboxCreateRequest>,
     ) -> Result<Response<ValidateSandboxCreateResponse>, Status> {
-        let sb = r.into_inner().sandbox.ok_or_else(|| Status::invalid_argument("missing sandbox"))?;
-        self.plan_for(&sb).map_err(|e| Status::invalid_argument(format!("{e:#}")))?;
+        let sb = r
+            .into_inner()
+            .sandbox
+            .ok_or_else(|| Status::invalid_argument("missing sandbox"))?;
+        self.plan_for(&sb)
+            .map_err(|e| Status::invalid_argument(format!("{e:#}")))?;
         Ok(Response::new(ValidateSandboxCreateResponse {}))
     }
 
@@ -512,7 +577,9 @@ impl ComputeDriver for Arc<RobotDriver> {
         let id = r.into_inner().sandbox_id;
         let rec = self.records.lock().await.get(&id).cloned();
         match rec {
-            Some(rec) => Ok(Response::new(GetSandboxResponse { sandbox: Some(self.snapshot(&rec).await) })),
+            Some(rec) => Ok(Response::new(GetSandboxResponse {
+                sandbox: Some(self.snapshot(&rec).await),
+            })),
             None => Err(Status::not_found(format!("sandbox {id} not found"))),
         }
     }
@@ -533,7 +600,10 @@ impl ComputeDriver for Arc<RobotDriver> {
         &self,
         r: Request<CreateSandboxRequest>,
     ) -> Result<Response<CreateSandboxResponse>, Status> {
-        let sb = r.into_inner().sandbox.ok_or_else(|| Status::invalid_argument("missing sandbox"))?;
+        let sb = r
+            .into_inner()
+            .sandbox
+            .ok_or_else(|| Status::invalid_argument("missing sandbox"))?;
         if self.records.lock().await.contains_key(&sb.id) {
             return Err(Status::already_exists(format!("sandbox {} exists", sb.id)));
         }
@@ -553,7 +623,10 @@ impl ComputeDriver for Arc<RobotDriver> {
             message: "starting ROS 2 sandbox (control -> bridge -> application)".into(),
         };
         RobotDriver::persist(&rec);
-        self.records.lock().await.insert(rec.id.clone(), rec.clone());
+        self.records
+            .lock()
+            .await
+            .insert(rec.id.clone(), rec.clone());
         self.publish(&rec).await;
 
         let me = self.clone();
@@ -570,7 +643,9 @@ impl ComputeDriver for Arc<RobotDriver> {
                 me.publish(&r).await;
             }
         });
-        Ok(Response::new(CreateSandboxResponse { runtime_identity: String::new() }))
+        Ok(Response::new(CreateSandboxResponse {
+            runtime_identity: String::new(),
+        }))
     }
 
     async fn stop_sandbox(
@@ -578,12 +653,19 @@ impl ComputeDriver for Arc<RobotDriver> {
         r: Request<StopSandboxRequest>,
     ) -> Result<Response<StopSandboxResponse>, Status> {
         let id = r.into_inner().sandbox_id;
-        let rec = self.records.lock().await.get(&id).cloned()
+        let rec = self
+            .records
+            .lock()
+            .await
+            .get(&id)
+            .cloned()
             .ok_or_else(|| Status::not_found(id.clone()))?;
         let backend = self.backend.clone();
         let (p, f) = (rec.project.clone(), rec.compose_file());
-        tokio::task::spawn_blocking(move || backend.stop(&p, &f)).await
-            .map_err(|e| Status::internal(e.to_string()))?.map_err(st)?;
+        tokio::task::spawn_blocking(move || backend.stop(&p, &f))
+            .await
+            .map_err(|e| Status::internal(e.to_string()))?
+            .map_err(st)?;
         if let Some(r) = self.set_lifecycle(&id, Lifecycle::Stopped, "").await {
             self.publish(&r).await;
         }
@@ -595,23 +677,38 @@ impl ComputeDriver for Arc<RobotDriver> {
         r: Request<StartSandboxRequest>,
     ) -> Result<Response<StartSandboxResponse>, Status> {
         let id = r.into_inner().sandbox_id;
-        let rec = self.records.lock().await.get(&id).cloned()
+        let rec = self
+            .records
+            .lock()
+            .await
+            .get(&id)
+            .cloned()
             .ok_or_else(|| Status::not_found(id.clone()))?;
         let backend = self.backend.clone();
-        let (p, f, t) = (rec.project.clone(), rec.compose_file(), self.cfg.up_timeout_s);
-        tokio::task::spawn_blocking(move || backend.start(&p, &f, t)).await
-            .map_err(|e| Status::internal(e.to_string()))?.map_err(st)?;
+        let (p, f, t) = (
+            rec.project.clone(),
+            rec.compose_file(),
+            self.cfg.up_timeout_s,
+        );
+        tokio::task::spawn_blocking(move || backend.start(&p, &f, t))
+            .await
+            .map_err(|e| Status::internal(e.to_string()))?
+            .map_err(st)?;
         if let Some(r) = self.set_lifecycle(&id, Lifecycle::Running, "").await {
             self.publish(&r).await;
         }
-        Ok(Response::new(StartSandboxResponse { runtime_identity: String::new() }))
+        Ok(Response::new(StartSandboxResponse {
+            runtime_identity: String::new(),
+        }))
     }
 
     async fn suspend_sandbox(
         &self,
         _r: Request<SuspendSandboxRequest>,
     ) -> Result<Response<SuspendSandboxResponse>, Status> {
-        Err(Status::unimplemented("suspend/resume is not supported for robot sandboxes"))
+        Err(Status::unimplemented(
+            "suspend/resume is not supported for robot sandboxes",
+        ))
     }
 
     async fn delete_sandbox(
@@ -625,15 +722,17 @@ impl ComputeDriver for Arc<RobotDriver> {
         };
         let backend = self.backend.clone();
         let (p, f) = (rec.project.clone(), rec.compose_file());
-        tokio::task::spawn_blocking(move || backend.down(&p, &f)).await
-            .map_err(|e| Status::internal(e.to_string()))?.map_err(st)?;
+        tokio::task::spawn_blocking(move || backend.down(&p, &f))
+            .await
+            .map_err(|e| Status::internal(e.to_string()))?
+            .map_err(st)?;
         self.records.lock().await.remove(&id);
         self.published.lock().await.remove(&id);
         let _ = std::fs::remove_dir_all(&rec.state_dir);
         let _ = self.events.send(WatchSandboxesEvent {
-            payload: Some(watch_sandboxes_event::Payload::Deleted(WatchSandboxesDeletedEvent {
-                sandbox_id: id,
-            })),
+            payload: Some(watch_sandboxes_event::Payload::Deleted(
+                WatchSandboxesDeletedEvent { sandbox_id: id },
+            )),
         });
         Ok(Response::new(DeleteSandboxResponse { deleted: true }))
     }
@@ -649,9 +748,11 @@ impl ComputeDriver for Arc<RobotDriver> {
         let mut initial = Vec::new();
         for r in recs {
             initial.push(WatchSandboxesEvent {
-                payload: Some(watch_sandboxes_event::Payload::Sandbox(WatchSandboxesSandboxEvent {
-                    sandbox: Some(self.snapshot(&r).await),
-                })),
+                payload: Some(watch_sandboxes_event::Payload::Sandbox(
+                    WatchSandboxesSandboxEvent {
+                        sandbox: Some(self.snapshot(&r).await),
+                    },
+                )),
             });
         }
         let stream = async_stream(initial, move || {
@@ -673,14 +774,18 @@ impl ComputeDriver for Arc<RobotDriver> {
         &self,
         _r: Request<EnsureWorkspaceRequest>,
     ) -> Result<Response<EnsureWorkspaceResponse>, Status> {
-        Err(Status::unimplemented("workspaces are not used by the robot driver"))
+        Err(Status::unimplemented(
+            "workspaces are not used by the robot driver",
+        ))
     }
 
     async fn delete_workspace(
         &self,
         _r: Request<DeleteWorkspaceRequest>,
     ) -> Result<Response<DeleteWorkspaceResponse>, Status> {
-        Err(Status::unimplemented("workspaces are not used by the robot driver"))
+        Err(Status::unimplemented(
+            "workspaces are not used by the robot driver",
+        ))
     }
 }
 
@@ -691,7 +796,13 @@ fn async_stream<F, Fut>(
 ) -> impl Stream<Item = Result<WatchSandboxesEvent, Status>> + Send
 where
     F: FnOnce() -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = Option<(WatchSandboxesEvent, broadcast::Receiver<WatchSandboxesEvent>)>> + Send + 'static,
+    Fut: std::future::Future<
+            Output = Option<(
+                WatchSandboxesEvent,
+                broadcast::Receiver<WatchSandboxesEvent>,
+            )>,
+        > + Send
+        + 'static,
 {
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     tokio::spawn(async move {
@@ -700,7 +811,9 @@ where
                 return;
             }
         }
-        let Some((ev, mut brx)) = first().await else { return };
+        let Some((ev, mut brx)) = first().await else {
+            return;
+        };
         if tx.send(Ok(ev)).await.is_err() {
             return;
         }

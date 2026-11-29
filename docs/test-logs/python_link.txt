@@ -1,0 +1,9 @@
+tests/test_link.py::test_roundtrip PASSED                                [ 12%]
+tests/test_link.py::test_oversized_frame_rejected PASSED                 [ 25%]
+tests/test_link.py::test_token_bucket PASSED                             [ 37%]
+tests/test_link.py::test_peer_filters_ids_size_rate_and_garbage PASSED   [ 50%]
+tests/test_link.py::test_invalid_frame_drops_connection PASSED           [ 62%]
+tests/test_link.py::test_send_is_nonblocking_when_peer_stalls PASSED     [ 75%]
+tests/test_link.py::test_conform_casts_and_validates PASSED              [ 87%]
+tests/test_link.py::test_bridge_type_name PASSED                         [100%]
+======================== 8 passed, 2 warnings in 0.79s =========================

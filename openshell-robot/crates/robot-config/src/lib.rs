@@ -292,7 +292,9 @@ fn default_frame() -> u64 {
 
 impl Default for Link {
     fn default() -> Self {
-        Self { max_frame_bytes: default_frame() }
+        Self {
+            max_frame_bytes: default_frame(),
+        }
     }
 }
 
@@ -343,7 +345,9 @@ fn de_optional_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::E
     match V::deserialize(d)? {
         V::B(b) => Ok(b),
         V::S(s) if s == "optional" => Ok(true),
-        V::S(s) => Err(serde::de::Error::custom(format!("expected bool or 'optional', got '{s}'"))),
+        V::S(s) => Err(serde::de::Error::custom(format!(
+            "expected bool or 'optional', got '{s}'"
+        ))),
     }
 }
 
@@ -357,8 +361,14 @@ pub struct Profiles {
 impl Default for Profiles {
     fn default() -> Self {
         Self {
-            development: ProfileRules { dynamic_nodes: true, external_ros2: true },
-            production: ProfileRules { dynamic_nodes: false, external_ros2: false },
+            development: ProfileRules {
+                dynamic_nodes: true,
+                external_ros2: true,
+            },
+            production: ProfileRules {
+                dynamic_nodes: false,
+                external_ros2: false,
+            },
         }
     }
 }
@@ -371,14 +381,16 @@ fn valid_ros_name(s: &str) -> bool {
         && s.len() > 1
         && !s.contains("//")
         && !s.ends_with('/')
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '/')
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '/')
 }
 
 fn valid_ros_type(s: &str) -> bool {
     let p: Vec<&str> = s.split('/').collect();
     p.len() == 3
         && p[1] == "msg"
-        && p.iter().all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        && p.iter()
+            .all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
 }
 
 fn valid_id(s: &str) -> bool {
@@ -439,7 +451,12 @@ impl RuntimeConfig {
         }
         if self.safety.controller.is_empty() {
             e.push("safety.controller is required".into());
-        } else if !self.robotics.control.required_controllers.contains(&self.safety.controller) {
+        } else if !self
+            .robotics
+            .control
+            .required_controllers
+            .contains(&self.safety.controller)
+        {
             e.push(format!(
                 "robotics.control.required_controllers must contain the safety controller '{}'",
                 self.safety.controller
@@ -447,7 +464,9 @@ impl RuntimeConfig {
         }
         for d in &self.robotics.control.devices {
             if !d.starts_with("/dev/") {
-                e.push(format!("robotics.control.devices: '{d}' must be a /dev path"));
+                e.push(format!(
+                    "robotics.control.devices: '{d}' must be a /dev path"
+                ));
             }
         }
         // --- agnocast
@@ -481,30 +500,49 @@ impl RuntimeConfig {
             e.push("transport: at least one observation or command is required".into());
         }
         let mut ids = std::collections::BTreeSet::new();
-        for (kind, map) in [("observations", &self.transport.observations), ("commands", &self.transport.commands)] {
+        for (kind, map) in [
+            ("observations", &self.transport.observations),
+            ("commands", &self.transport.commands),
+        ] {
             for (id, t) in map {
                 if !valid_id(id) {
-                    e.push(format!("transport.{kind}.{id}: id must be [A-Za-z0-9_]{{1,64}}"));
+                    e.push(format!(
+                        "transport.{kind}.{id}: id must be [A-Za-z0-9_]{{1,64}}"
+                    ));
                 }
                 if !ids.insert(id.clone()) {
                     e.push(format!("transport: id '{id}' is used twice"));
                 }
                 if !valid_ros_name(&t.topic) {
-                    e.push(format!("transport.{kind}.{id}: invalid topic '{}'", t.topic));
+                    e.push(format!(
+                        "transport.{kind}.{id}: invalid topic '{}'",
+                        t.topic
+                    ));
                 }
                 if !valid_ros_type(&t.msg_type) {
-                    e.push(format!("transport.{kind}.{id}: type must be pkg/msg/Type, got '{}'", t.msg_type));
+                    e.push(format!(
+                        "transport.{kind}.{id}: type must be pkg/msg/Type, got '{}'",
+                        t.msg_type
+                    ));
                 }
                 if let Some(r) = t.max_rate_hz {
                     if !(r > 0.0 && r <= 1000.0) {
-                        e.push(format!("transport.{kind}.{id}: max_rate_hz must be in (0, 1000]"));
+                        e.push(format!(
+                            "transport.{kind}.{id}: max_rate_hz must be in (0, 1000]"
+                        ));
                     }
                 }
             }
         }
         for (id, t) in &self.transport.commands {
-            if FORBIDDEN_TOPIC_PREFIXES.iter().any(|p| t.topic.starts_with(p)) {
-                e.push(format!("transport.commands.{id}: topic '{}' must not be exposed", t.topic));
+            if FORBIDDEN_TOPIC_PREFIXES
+                .iter()
+                .any(|p| t.topic.starts_with(p))
+            {
+                e.push(format!(
+                    "transport.commands.{id}: topic '{}' must not be exposed",
+                    t.topic
+                ));
             }
             if t.topic.contains(&format!("/{}/", self.safety.controller))
                 || t.topic.starts_with(&format!("/{}", self.safety.controller))
@@ -526,9 +564,8 @@ impl RuntimeConfig {
 mod tests {
     use super::*;
 
-    pub const EXAMPLE: &str = include_str!(
-        "../../../../examples/openarm/openshell_openarm_example/config/runtime.yaml"
-    );
+    pub const EXAMPLE: &str =
+        include_str!("../../../../examples/openarm/openshell_openarm_example/config/runtime.yaml");
 
     #[test]
     fn example_is_valid() {
@@ -548,7 +585,11 @@ mod tests {
     fn hardware_access_for_application_is_rejected() {
         assert!(modified(|c| c.application.hardware_access = true).is_err());
         assert!(modified(|c| c.application.ros2_access = true).is_err());
-        assert!(modified(|c| c.application.volumes.push("/var/run/docker.sock:/var/run/docker.sock".into())).is_err());
+        assert!(modified(|c| c
+            .application
+            .volumes
+            .push("/var/run/docker.sock:/var/run/docker.sock".into()))
+        .is_err());
     }
 
     #[test]
@@ -586,16 +627,31 @@ mod tests {
         });
         assert!(err.is_err());
         assert!(modified(|c| {
-            c.transport.commands.get_mut("joint_trajectory").unwrap().topic =
-                "/safety_controller/reference".into()
+            c.transport
+                .commands
+                .get_mut("joint_trajectory")
+                .unwrap()
+                .topic = "/safety_controller/reference".into()
         })
         .is_err());
     }
 
     #[test]
     fn invalid_names_rejected() {
-        assert!(modified(|c| c.transport.commands.get_mut("joint_trajectory").unwrap().msg_type = "JointTrajectory".into()).is_err());
-        assert!(modified(|c| c.transport.observations.get_mut("joint_states").unwrap().topic = "joint states".into()).is_err());
+        assert!(modified(|c| c
+            .transport
+            .commands
+            .get_mut("joint_trajectory")
+            .unwrap()
+            .msg_type = "JointTrajectory".into())
+        .is_err());
+        assert!(modified(|c| c
+            .transport
+            .observations
+            .get_mut("joint_states")
+            .unwrap()
+            .topic = "joint states".into())
+        .is_err());
         assert!(modified(|c| c.robotics.agnocast.ipc_namespace = "host".into()).is_err());
     }
 

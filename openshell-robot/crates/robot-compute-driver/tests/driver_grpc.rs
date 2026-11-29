@@ -24,7 +24,10 @@ struct Fake {
 
 impl Backend for Fake {
     fn up(&self, plan: &robot_runtime::Plan, _t: u32) -> anyhow::Result<()> {
-        self.calls.lock().unwrap().push(format!("up {}", plan.project));
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("up {}", plan.project));
         self.up.lock().unwrap().insert(plan.project.clone(), true);
         Ok(())
     }
@@ -47,10 +50,18 @@ impl Backend for Fake {
         let running = *self.up.lock().unwrap().get(p).unwrap_or(&false);
         let s = |svc: &str, h: &str| ServiceState {
             service: svc.into(),
-            state: if running { "running".into() } else { "exited".into() },
+            state: if running {
+                "running".into()
+            } else {
+                "exited".into()
+            },
             health: h.into(),
         };
-        Ok(vec![s("robot-control", "healthy"), s("robot-bridge", "healthy"), s("application", "")])
+        Ok(vec![
+            s("robot-control", "healthy"),
+            s("robot-bridge", "healthy"),
+            s("application", ""),
+        ])
     }
 }
 
@@ -118,9 +129,12 @@ fn robot_cfg(fields: &[(&str, &str)]) -> prost_types::Struct {
         fields: fields
             .iter()
             .map(|(k, v)| {
-                (k.to_string(), prost_types::Value {
-                    kind: Some(prost_types::value::Kind::StringValue(v.to_string())),
-                })
+                (
+                    k.to_string(),
+                    prost_types::Value {
+                        kind: Some(prost_types::value::Kind::StringValue(v.to_string())),
+                    },
+                )
             })
             .collect(),
     }
@@ -130,14 +144,25 @@ fn robot_cfg(fields: &[(&str, &str)]) -> prost_types::Struct {
 async fn capabilities_satisfy_gateway_contract() {
     let d = tempfile::tempdir().unwrap();
     let (mut c, _, _) = start(d.path(), true).await;
-    let caps = c.get_capabilities(GetCapabilitiesRequest::default()).await.unwrap().into_inner();
+    let caps = c
+        .get_capabilities(GetCapabilitiesRequest::default())
+        .await
+        .unwrap()
+        .into_inner();
     assert_eq!(caps.driver_name, "robot");
     assert!(caps.driver_reports_runtime_readiness);
     let ext = caps.extension.unwrap();
     assert_eq!(ext.protocol_version.unwrap().major, 1);
-    assert!(ext.supported_capabilities.contains(&"openshell.compute.contract".to_string()));
-    assert!(ext.required_capabilities.iter().all(|c| c.starts_with("openshell.compute.")));
-    assert!(caps.resource_admission_policy.starts_with("v1:{\"allow_driver_config\":true,"));
+    assert!(ext
+        .supported_capabilities
+        .contains(&"openshell.compute.contract".to_string()));
+    assert!(ext
+        .required_capabilities
+        .iter()
+        .all(|c| c.starts_with("openshell.compute.")));
+    assert!(caps
+        .resource_admission_policy
+        .starts_with("v1:{\"allow_driver_config\":true,"));
 }
 
 #[tokio::test]
@@ -146,11 +171,18 @@ async fn validate_rejects_unknown_robot_and_fields() {
     let (mut c, _, _) = start(d.path(), true).await;
     let ok = c
         .validate_sandbox_create(ValidateSandboxCreateRequest {
-            sandbox: Some(sandbox("a", "my/agent:1", Some(robot_cfg(&[("robot", "openarm")])))),
+            sandbox: Some(sandbox(
+                "a",
+                "my/agent:1",
+                Some(robot_cfg(&[("robot", "openarm")])),
+            )),
         })
         .await;
     assert!(ok.is_ok(), "{ok:?}");
-    for bad in [robot_cfg(&[("robot", "nope")]), robot_cfg(&[("devices", "/dev/ttyACM0")])] {
+    for bad in [
+        robot_cfg(&[("robot", "nope")]),
+        robot_cfg(&[("devices", "/dev/ttyACM0")]),
+    ] {
         let r = c
             .validate_sandbox_create(ValidateSandboxCreateRequest {
                 sandbox: Some(sandbox("a", "my/agent:1", Some(bad))),
@@ -170,18 +202,30 @@ async fn caller_config_refused_when_disabled() {
         })
         .await;
     assert!(r.is_err());
-    let caps = c.get_capabilities(GetCapabilitiesRequest::default()).await.unwrap().into_inner();
-    assert!(caps.resource_admission_policy.contains("\"allow_driver_config\":false"));
+    let caps = c
+        .get_capabilities(GetCapabilitiesRequest::default())
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(caps
+        .resource_admission_policy
+        .contains("\"allow_driver_config\":false"));
 }
 
 #[tokio::test]
 async fn create_watch_ready_then_delete() {
     let d = tempfile::tempdir().unwrap();
     let (mut c, fake, state) = start(d.path(), true).await;
-    let mut watch = c.watch_sandboxes(WatchSandboxesRequest {}).await.unwrap().into_inner();
-    c.create_sandbox(CreateSandboxRequest { sandbox: Some(sandbox("sb-1", "my/agent:1", None)) })
+    let mut watch = c
+        .watch_sandboxes(WatchSandboxesRequest {})
         .await
-        .unwrap();
+        .unwrap()
+        .into_inner();
+    c.create_sandbox(CreateSandboxRequest {
+        sandbox: Some(sandbox("sb-1", "my/agent:1", None)),
+    })
+    .await
+    .unwrap();
 
     // Ready=True must eventually be streamed.
     let ready = tokio::time::timeout(Duration::from_secs(10), async {
@@ -204,34 +248,99 @@ async fn create_watch_ready_then_delete() {
     let compose = std::fs::read_to_string(state.join("sb-1/compose.yaml")).unwrap();
     let y: serde_yaml::Value = serde_yaml::from_str(&compose).unwrap();
     assert_eq!(y["services"]["application"]["image"], "my/agent:1");
-    assert_eq!(y["services"]["robot-control"]["image"], "rsb/openarm-robotics:jazzy");
+    assert_eq!(
+        y["services"]["robot-control"]["image"],
+        "rsb/openarm-robotics:jazzy"
+    );
     assert_eq!(y["services"]["application"]["environment"]["FOO"], "bar");
-    assert!(y["services"]["application"]["environment"].get("OPENSHELL_SANDBOX_TOKEN").is_none());
-    assert_eq!(y["services"]["application"]["labels"]["openshell.ai/sandbox-id"], "sb-1");
+    assert!(y["services"]["application"]["environment"]
+        .get("OPENSHELL_SANDBOX_TOKEN")
+        .is_none());
+    assert_eq!(
+        y["services"]["application"]["labels"]["openshell.ai/sandbox-id"],
+        "sb-1"
+    );
 
-    let got = c.get_sandbox(GetSandboxRequest { sandbox_id: "sb-1".into(), name: String::new() })
-        .await.unwrap().into_inner().sandbox.unwrap();
-    assert_eq!(got.status.unwrap().conditions[0].reason, "RobotSandboxReady");
-    assert_eq!(c.list_sandboxes(ListSandboxesRequest {}).await.unwrap().into_inner().sandboxes.len(), 1);
+    let got = c
+        .get_sandbox(GetSandboxRequest {
+            sandbox_id: "sb-1".into(),
+            name: String::new(),
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .sandbox
+        .unwrap();
+    assert_eq!(
+        got.status.unwrap().conditions[0].reason,
+        "RobotSandboxReady"
+    );
+    assert_eq!(
+        c.list_sandboxes(ListSandboxesRequest {})
+            .await
+            .unwrap()
+            .into_inner()
+            .sandboxes
+            .len(),
+        1
+    );
 
-    c.stop_sandbox(StopSandboxRequest { sandbox_id: "sb-1".into(), name: String::new() }).await.unwrap();
-    let got = c.get_sandbox(GetSandboxRequest { sandbox_id: "sb-1".into(), name: String::new() })
-        .await.unwrap().into_inner().sandbox.unwrap();
+    c.stop_sandbox(StopSandboxRequest {
+        sandbox_id: "sb-1".into(),
+        name: String::new(),
+    })
+    .await
+    .unwrap();
+    let got = c
+        .get_sandbox(GetSandboxRequest {
+            sandbox_id: "sb-1".into(),
+            name: String::new(),
+        })
+        .await
+        .unwrap()
+        .into_inner()
+        .sandbox
+        .unwrap();
     assert_eq!(got.status.unwrap().conditions[0].status, "False");
 
-    let del = c.delete_sandbox(DeleteSandboxRequest { sandbox_id: "sb-1".into(), name: String::new() })
-        .await.unwrap().into_inner();
+    let del = c
+        .delete_sandbox(DeleteSandboxRequest {
+            sandbox_id: "sb-1".into(),
+            name: String::new(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
     assert!(del.deleted);
-    assert!(c.list_sandboxes(ListSandboxesRequest {}).await.unwrap().into_inner().sandboxes.is_empty());
-    let nf = c.get_sandbox(GetSandboxRequest { sandbox_id: "sb-1".into(), name: String::new() }).await;
+    assert!(c
+        .list_sandboxes(ListSandboxesRequest {})
+        .await
+        .unwrap()
+        .into_inner()
+        .sandboxes
+        .is_empty());
+    let nf = c
+        .get_sandbox(GetSandboxRequest {
+            sandbox_id: "sb-1".into(),
+            name: String::new(),
+        })
+        .await;
     assert_eq!(nf.unwrap_err().code(), tonic::Code::NotFound);
     let calls = fake.calls.lock().unwrap().clone();
     assert!(calls.iter().any(|c| c.starts_with("up osr-sb-1")));
     assert!(calls.iter().any(|c| c.starts_with("down osr-sb-1")));
 
     // Duplicate create is AlreadyExists while the sandbox exists.
-    c.create_sandbox(CreateSandboxRequest { sandbox: Some(sandbox("sb-2", "", None)) }).await.unwrap();
-    let dup = c.create_sandbox(CreateSandboxRequest { sandbox: Some(sandbox("sb-2", "", None)) }).await;
+    c.create_sandbox(CreateSandboxRequest {
+        sandbox: Some(sandbox("sb-2", "", None)),
+    })
+    .await
+    .unwrap();
+    let dup = c
+        .create_sandbox(CreateSandboxRequest {
+            sandbox: Some(sandbox("sb-2", "", None)),
+        })
+        .await;
     assert_eq!(dup.unwrap_err().code(), tonic::Code::AlreadyExists);
 }
 
@@ -239,6 +348,10 @@ async fn create_watch_ready_then_delete() {
 async fn unimplemented_optional_rpcs() {
     let d = tempfile::tempdir().unwrap();
     let (mut c, _, _) = start(d.path(), true).await;
-    let r = c.ensure_workspace(EnsureWorkspaceRequest { workspace: "w".into() }).await;
+    let r = c
+        .ensure_workspace(EnsureWorkspaceRequest {
+            workspace: "w".into(),
+        })
+        .await;
     assert_eq!(r.unwrap_err().code(), tonic::Code::Unimplemented);
 }

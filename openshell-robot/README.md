@@ -1,0 +1,62 @@
+# openshell-robot
+
+OpenShell extension and runtime for robot sandboxes (Rust workspace + Python Dora link).
+
+| Crate / dir | Binary | Purpose |
+|---|---|---|
+| `crates/robot-config` | — | `runtime.yaml` schema + validation (isolation invariants, profiles) |
+| `crates/dora-integration` | — | generates robot/app Dora dataflows and the link policy |
+| `crates/robot-runtime` | `openshell-robot` | renders a Docker Compose project and drives it (`docker compose`) |
+| `crates/robot-compute-driver` | `openshell-robot-driver` | OpenShell external compute driver `robot` (gRPC over UDS) |
+| `python/rsb_dora` | `rsb-link-server`, `rsb-link-client` | Dora link over a Unix socket, ROS message Arrow schemas |
+| `docker/` | — | ROS 2 Jazzy base images (RoboStack, apt) |
+| `config/` | — | example driver / gateway configuration |
+
+## CLI
+
+```bash
+cargo build
+openshell-robot validate <runtime.yaml>
+openshell-robot render   <runtime.yaml> --state-dir .runtime    # compose.yaml, dataflows, policy
+openshell-robot up       <runtime.yaml> [--timeout 300]
+openshell-robot status   <runtime.yaml>
+openshell-robot down     <runtime.yaml>
+openshell-robot dora-gen <runtime.yaml> --side robot|app|policy
+```
+
+## runtime.yaml (v1)
+
+See `examples/openarm/openshell_openarm_example/config/runtime.yaml`. Main sections:
+`application` (image, gpu, network none|egress, resources), `robotics` (image, ros2,
+`control` = trusted control process launch / required controllers / devices / resources,
+`launch` = extra ROS 2 nodes, agnocast, realtime), `transport` (Dora observations and
+commands with rate/size limits), `safety` (required controller), `profiles`.
+Safety *algorithm* settings are deliberately not here: they are in the standard
+ros2_control controller YAML.
+
+Rejected by validation: application hardware/ROS 2 access, docker socket or /dev mounts,
+`safety.required: false`, exposing `/controller_manager/*` or the safety controller's
+topics, external DDS or app volumes in `production`, non-private Agnocast IPC.
+
+## OpenShell compute driver
+
+```bash
+openshell-robot-driver --config driver.yaml --socket /run/openshell/robot.sock
+openshell-gateway --config gateway.toml ...      # compute_driver = "robot"
+openshell sandbox create --name demo --detach \
+  --driver-config-json '{"robot":{"robot":"openarm"}}'
+openshell sandbox delete demo
+```
+
+`config/driver.example.yaml`, `config/gateway.example.toml`. The caller's image becomes the
+Application Sandbox; the ROS 2 Sandbox comes from operator-registered robots only.
+`allow_driver_config` must be identical in driver and gateway configuration (it is part of
+the admission policy acknowledgement). Limitation: no OpenShell supervisor runs in robot
+sandboxes yet (no exec/ssh, gateway phase stays Provisioning) — see `docs/architecture.md` §5.1.
+
+## Tests
+
+```bash
+cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings && cargo test
+PYTHONPATH=python pytest python/tests
+```

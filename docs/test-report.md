@@ -1,0 +1,143 @@
+# Test Report
+
+実施日: 2026-11-29 / 実施環境: クラウド Linux VM (kernel 6.18, 4 vCPU, 15 GiB), Docker 29.9.3,
+Docker Compose v5.7.1, Rust 1.97.0。RT スケジューリング (SCHED_FIFO) は不許可の環境。
+
+ログ: [`docs/test-logs/`](test-logs/) (colcon, cargo, python, e2e, OpenShell gateway)。
+
+## 1. 依存バージョン
+
+| Component | Version |
+|---|---|
+| ROS 2 | Jazzy (RoboStack `robostack-jazzy`, ros-base 0.11.0) |
+| ros2_control / ros2controlcli | 4.49.0 |
+| ros2_controllers (JTC 等) | 4.43.0 |
+| ros/filters | 2.2.2 |
+| xacro / robot_state_publisher | 2.1.1 / 3.3.4 |
+| Python (ROS 2 Sandbox / App) | 3.12.16 |
+| Dora (dora-rs, dora-rs-cli) | 1.1.0 (PyPI) |
+| pyarrow | 26.0.1 (robotics), 21.x (application) |
+| OpenArm description | enactic/openarm_description `1e79f71d7ff9` (2026-11-28), OpenArm v2.0, preset `right_arm_with_pinch_gripper` |
+| OpenArm ROS 2 (real HW 用、未ビルド) | enactic/openarm_ros2 `5fd1268ba4b5` (2026-11-19) |
+| OpenShell (gateway / CLI) | NVIDIA/OpenShell `659b45f` (tag `dev`, version `0.1.11-dev.40+g659b45f3b`), `--features openshell-gateway/vendored-z3` でソースビルド |
+| tonic / prost | 0.14 |
+
+OpenArm v2.0 を選択した。単腕 preset は ZED カメラを含まず `zed_description` を必要としない。
+
+## 2. 実行コマンドと結果
+
+| # | Suite | Command | Result |
+|---|---|---|---|
+| 1 | colcon (C++ unit + ROS 2 launch tests, mock hardware) | `colcon build --cmake-args -GNinja && colcon test --packages-skip openarm_description && colcon test-result --all` | **66 tests, 0 failures** |
+| 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **24 passed**, clippy clean |
+| 3 | Python link / schemas | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **8 passed** |
+| 4 | Container E2E + Isolation | `tests/run_e2e.sh` | **16 passed** (103 s) |
+| 5 | Real OpenShell gateway + driver | `OPENSHELL_BIN=... tests/run_openshell_gateway.sh` | **Partial** (下記) |
+| 6 | Performance | `python3 tests/perf/run_perf.py` | [performance-report.md](performance-report.md) |
+| 7 | Python lint | `flake8 --max-line-length 110 ...` | clean |
+
+### 2.1 Standard Compatibility (16.1)
+
+| 項目 | 結果 | 根拠 |
+|---|---|---|
+| ros2_control 本体を変更せずにビルド | ✅ | RoboStack のバイナリ ros2_control 4.49.0 に対してビルド |
+| 標準 Controller Manager から SafetyController をロード | ✅ | spawner / `ros2 control list_controllers` |
+| pluginlib で Safety Filter をロード | ✅ | 標準 `filters::FilterChain<SafetyFrame>` でのロードも gtest で確認 (`StandardFilterChainLoadsPlugins`) |
+| 標準 ROS 2 Parameters で設定 | ✅ | Controller Manager YAML (filter_chain.filterN.*) |
+| 独自 URDF タグなし | ✅ | テストロボット / OpenArm wrapper xacro とも標準タグのみ |
+| OpenArm 公式 URDF を利用 | ✅ | `openarm_wrapper.urdf.xacro` が公式 xacro を include (複製なし) |
+| 既存 Hardware Plugin の再利用 | ✅ | `mock_components/GenericSystem`、実機は `openarm_hardware/OpenArmHW` を xacro 引数で切替 (実機は未試験) |
+| OpenShell なしで動作 | ✅ | colcon テストは OpenShell / Dora なし |
+
+### 2.2 Functional Tests (16.2) — Hardware Command Interface の実値で検証
+
+ハードウェア command interface に実際に書かれた値は controller_manager の introspection
+(`/controller_manager/introspection_data/full`) で観測した (mock の state だけに依存しない)。
+
+| Test | Expected | 結果 | テスト |
+|---|---|---|---|
+| 正常な JointTrajectory | HW へ到達 | ✅ | safety_tests test_02, openarm test_bringup test_02, e2e test_normal_command_reaches_hardware |
+| NaN / Inf 指令 | 拒否 | ✅ HW 値は有限・前回値保持 | safety_tests test_05/06 (生値注入用テストコントローラー), gtest, e2e invalid phase |
+| 関節制限超過 | 制限 or 拒否 | ✅ clamp (MODIFY) / reject 両方 | test_03, openarm test_01, e2e test_hardware_commands_always_within_limits |
+| 指令変化率超過 | 安全範囲に制限 | ✅ ≤ 1.0 rad/s | test_04, openarm test_02, e2e |
+| 指令途絶 | 所定の停止戦略へ | ✅ SAFE_STOP(hold) latched、検知 < 1 s | safety_tests watchdog test_02, openarm test_watchdog, e2e |
+| 古い指令 | 拒否 | ✅ STALE_COMMAND → REJECT、HW 不変 | safety_tests watchdog test_04, gtest |
+| Tracking Error 超過 | 異常処理 | ✅ (unit) | gtest `TrackingErrorDebounced` ※ mock は state=command のため結合試験では未発生 |
+| Filter 設定不正 | 起動拒否 | ✅ | test_startup_refusal (filter 欠番), gtest (不正 action/配列長/制限なし) |
+| Plugin ロード失敗 | 制御開始拒否 | ✅ | test_startup_refusal (存在しない plugin) |
+| Safety Controller 停止 | 危険な継続を防止 | ✅ upstream active 中は停止拒否、停止時 hold | test_07, test_08 |
+| Agent 異常終了 | Trusted Control Process 継続 | ✅ app kill → SAFE_STOP latched、robot-control healthy | e2e test_agent_crash_keeps_trusted_control |
+| Dora 切断 | Watchdog 動作 | ✅ link client kill → SAFE_STOP | e2e test_dora_link_loss_triggers_watchdog |
+| Controller 切替でラッチ解除されない | (追加) | ✅ **バグを発見し修正** | test_05 |
+
+### 2.3 Isolation Tests (16.3)
+
+| 項目 | 結果 | 方法 |
+|---|---|---|
+| App → 内部 ROS 2 DDS 直接接続不可 | ✅ | app 内から robot-control IP の 7400/7410/7411 等へ TCP/UDP → 到達不能、SPDP マルチキャスト 0 パケット、app は `_ros` ネットワーク非接続 (network: egress 構成で実施) |
+| App → 物理デバイス不可 | ✅ | `/dev` に該当なし、CapEff=0、NoNewPrivs=1 |
+| App → Docker ソケット不可 | ✅ | 存在せず、接続失敗 |
+| App → Controller Manager 管理機能不可 | ✅ | ネットワーク到達不能 + app イメージに ROS 2 なし |
+| 非公開トピックへ Dora 経由で到達不可 | ✅ | 未登録 id 3 種を link server が破棄 (`dropped_unknown_id`)、command node は設定トピックのみ publish |
+| Safety 迂回構成の有効化不可 | ✅ | bypass_controller activate 拒否 (信頼側でも)、非信頼側は CM に到達不能 |
+| Agnocast 共有メモリへアクセス不可 | ✅ (namespace のみ) | app の IPC namespace ≠ ROS 2 Sandbox の IPC namespace、bridge と control は同一 |
+| (追加) サイズ / レート制限 | ✅ | oversize 破棄、300 フレーム flood で ≥100 件 rate 破棄 |
+| (追加) read-only rootfs | ✅ | |
+
+### 2.4 Definition of Done (21 章)
+
+`Application Sandbox → Dora Command → ROS 2 Sandbox → JTC → SafetyController → OpenArm Mock
+Hardware → JointState → Dora Observation → Application Sandbox` を **コンテナ上で実行し確認**:
+正常指令到達 (最大誤差 0.0067 rad)、制限超過は MODIFY で joint4 = 0.0 に維持、不正指令
+(未知フィールド) は command adapter で拒否、NaN はハードウェアに到達せず、指令途絶で 0.6 s 後に
+アプリが SAFE_STOP (WATCHDOG_TIMEOUT) を Dora 経由で観測。
+
+### 2.5 OpenShell Gateway 結合 (tests/run_openshell_gateway.sh)
+
+実 OpenShell gateway (`compute_driver = "robot"`) + CLI で実施:
+
+* ✅ ドライバ交渉 (`openshell gateway info`: `robot (compute-driver) openshell-robot/compute 0.1.0 (protocol 1.0)`)
+* ✅ `openshell sandbox create --driver-config-json '{"robot":{"robot":"openarm"}}'` →
+  ValidateSandboxCreate / CreateSandbox → Robot Sandbox 起動 (control healthy → bridge healthy → app)
+* ✅ Gateway が driver の `Ready=True` を受理 (`old_phase=Provisioning new_phase=Ready` をログで確認)
+* ✅ OpenShell 管理下の Sandbox でエージェントシナリオ完走 (watchdog SAFE_STOP 0.60 s)
+* ✅ `openshell sandbox delete` → 全コンテナ削除 (残 0)
+* ❌ **Sandbox phase が Ready で安定しない**: gateway の configuration admission は OpenShell
+  Supervisor の config session でのみ Accepted になり、Supervisor を持たない Robot Sandbox は
+  `ConfigurationPending` のまま (CLI の create 待機は timeout)。docs/architecture.md 5.1 参照。
+
+## 3. 未実施の試験と理由 (成功扱いにしない)
+
+| 試験 | 理由 |
+|---|---|
+| OpenArm 実機 | 実機・CAN・E-Stop なし。`hardware.launch.py` は `confirm_real_hardware:=true` なしでは起動拒否 |
+| Agnocast 転送 / ゼロコピー性能 | `/dev/agnocast` (kernel module) をこの環境でロードできない |
+| シミュレーター (MuJoCo / Isaac Sim / Gazebo) | 初期スコープ外の Optional。未実施 |
+| RViz 表示 | ヘッドレス環境、rviz2 未導入。`rviz:=true` 引数と設定ファイルのみ提供 |
+| apt 版 ROS 2 イメージ / GitHub Actions ワークフロー | packages.ros.org 不達のため本環境で未実行 (CI 定義は提供) |
+| OpenShell Supervisor による App Sandbox のポリシー強制 | supervisor/sandbox イメージ (quay.io) 取得不可、統合も未実装 |
+| GPU 割当 | GPU なし。compose 生成 (`deploy.resources.reservations.devices`) は unit test のみ |
+| RT 性能 (SCHED_FIFO, CPU isolation) | 権限なし (`Could not enable FIFO RT scheduling policy`) |
+| Fault injection / HIL | Phase 7 |
+
+## 4. 発見した問題と対応
+
+| 問題 | 対応 |
+|---|---|
+| chained mode 切替時の再 activate で SAFE_STOP ラッチが解除される (= controller 切替で安全停止を迂回可能) | ラッチを activate/deactivate で保持、reset サービス / cleanup のみで解除。回帰テスト追加 |
+| `ForwardCommandController` が NaN を自前で破棄するため NaN 経路を試験できない | 試験専用 `safety_test_assets/RawInjectorController` を追加 |
+| link: 送信時の socket timeout 変更が受信スレッドに波及し再接続が多発 (28 回) | 専用 writer スレッド + 有界キュー、timeout 不変 |
+| Dora observation ノードの busy loop (CPU 113%、観測遅延 p50 33 ms) | idle 時 sleep → CPU 22%、p50 4〜8 ms |
+| Dora 1.1 が read-only rootfs で実行ファイル名を解決できない | dataflow で絶対パスを使用 (設定可能) |
+| Gateway が reason `Provisioning` を terminal と判定 | gateway の transient reason (`ContainerStarting` 等) を使用 |
+| mock の初期位置 0.0 が joint4/finger の制限境界上で margin により常時 MODIFY | OpenArm 例では margin 0 |
+
+## 5. 未解決の問題
+
+1. OpenShell Supervisor 非搭載による gateway phase / exec 非対応 (5.1)。
+2. Python rclpy 購読者では DDS 経由の受信遅延に長い裾 (p95 約 1 s) が観測された。C++ の
+   SafetyController ingress monitor では同じ指令で最大 22 ms・100 ms 超 0 件であり、rclpy executor
+   側の問題と判断 (性能レポート参照)。
+3. Freshness 判定はアプリが付けた `header.stamp` を使用する (同一ホスト時計前提)。別ホスト時計の
+   場合は信頼側アダプターでの stamp 付与を検討。
+4. ソフトウェア Safety Filter だけで機能安全を保証したとはみなさない。実機では独立 E-Stop が必須。

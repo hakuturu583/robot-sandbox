@@ -55,11 +55,17 @@ enum Cmd {
     },
 }
 
-fn plan(config: &PathBuf, state_dir: &PathBuf) -> Result<(RuntimeConfig, robot_runtime::Plan)> {
+fn plan(config: &std::path::Path, state_dir: &std::path::Path) -> Result<(RuntimeConfig, robot_runtime::Plan)> {
     let cfg = RuntimeConfig::load(config)?;
     let dir = state_dir.join(&cfg.name);
     std::fs::create_dir_all(&dir)?;
-    let plan = render(&cfg, &RenderOptions { state_dir: dir, ..Default::default() })?;
+    let plan = render(
+        &cfg,
+        &RenderOptions {
+            state_dir: dir,
+            ..Default::default()
+        },
+    )?;
     Ok((cfg, plan))
 }
 
@@ -79,18 +85,29 @@ fn main() -> Result<()> {
             match side.as_str() {
                 "robot" => print!("{}", dora_integration::robot_dataflow(&cfg)),
                 "app" => print!("{}", dora_integration::app_dataflow(&cfg)),
-                "policy" => println!("{}", serde_json::to_string_pretty(&dora_integration::link_policy(&cfg))?),
+                "policy" => println!(
+                    "{}",
+                    serde_json::to_string_pretty(&dora_integration::link_policy(&cfg))?
+                ),
                 other => anyhow::bail!("unknown side '{other}' (robot | app | policy)"),
             }
         }
-        Cmd::Up { config, state_dir, timeout } => {
+        Cmd::Up {
+            config,
+            state_dir,
+            timeout,
+        } => {
             let (cfg, p) = plan(&config, &state_dir)?;
             robot_runtime::preflight(&cfg)?;
             robot_runtime::write(&p)?;
             robot_runtime::up(&p, timeout)?;
             println!("up: project {}", p.project);
         }
-        Cmd::Down { config, state_dir, timeout } => {
+        Cmd::Down {
+            config,
+            state_dir,
+            timeout,
+        } => {
             let (_, p) = plan(&config, &state_dir)?;
             robot_runtime::down(&p.project, &p.compose_file(), timeout)?;
             println!("down: project {}", p.project);

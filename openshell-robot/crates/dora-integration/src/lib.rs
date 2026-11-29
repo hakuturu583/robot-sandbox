@@ -87,8 +87,14 @@ fn topics_json(map: &BTreeMap<String, robot_config::Topic>) -> String {
 
 fn link_env(stats: &str) -> BTreeMap<String, String> {
     BTreeMap::from([
-        ("RSB_LINK_SOCKET".to_string(), paths::LINK_SOCKET.to_string()),
-        ("RSB_LINK_POLICY".to_string(), paths::LINK_POLICY.to_string()),
+        (
+            "RSB_LINK_SOCKET".to_string(),
+            paths::LINK_SOCKET.to_string(),
+        ),
+        (
+            "RSB_LINK_POLICY".to_string(),
+            paths::LINK_POLICY.to_string(),
+        ),
         ("RSB_LINK_STATS".to_string(), stats.to_string()),
     ])
 }
@@ -112,7 +118,11 @@ pub fn robot_dataflow(cfg: &RuntimeConfig) -> String {
             id: "command".into(),
             path: cfg.robotics.dora_nodes.command.clone(),
             args: None,
-            inputs: t.commands.keys().map(|k| (k.clone(), format!("link/{k}"))).collect(),
+            inputs: t
+                .commands
+                .keys()
+                .map(|k| (k.clone(), format!("link/{k}")))
+                .collect(),
             outputs: vec![],
             env: BTreeMap::from([("RSB_COMMANDS".to_string(), topics_json(&t.commands))]),
         });
@@ -121,7 +131,11 @@ pub fn robot_dataflow(cfg: &RuntimeConfig) -> String {
         id: "link".into(),
         path: cfg.robotics.dora_nodes.link_server.clone(),
         args: None,
-        inputs: t.observations.keys().map(|k| (k.clone(), format!("observation/{k}"))).collect(),
+        inputs: t
+            .observations
+            .keys()
+            .map(|k| (k.clone(), format!("observation/{k}")))
+            .collect(),
         outputs: t.commands.keys().cloned().collect(),
         env: link_env("/tmp/rsb-link-server-stats.json"),
     });
@@ -131,17 +145,26 @@ pub fn robot_dataflow(cfg: &RuntimeConfig) -> String {
 /// Application Sandbox (untrusted) dataflow.
 pub fn app_dataflow(cfg: &RuntimeConfig) -> String {
     let t = &cfg.transport;
-    let mut app_inputs: BTreeMap<String, String> =
-        t.observations.keys().map(|k| (k.clone(), format!("link/{k}"))).collect();
+    let mut app_inputs: BTreeMap<String, String> = t
+        .observations
+        .keys()
+        .map(|k| (k.clone(), format!("link/{k}")))
+        .collect();
     app_inputs.insert("tick".into(), "dora/timer/millis/50".into());
     let mut app_env: BTreeMap<String, String> = cfg.application.environment.clone();
-    app_env.entry("RSB_RESULTS".into()).or_insert_with(|| "/tmp/agent_results.jsonl".into());
+    app_env
+        .entry("RSB_RESULTS".into())
+        .or_insert_with(|| "/tmp/agent_results.jsonl".into());
     let nodes = vec![
         DfNode {
             id: "link".into(),
             path: cfg.application.link_client.clone(),
             args: None,
-            inputs: t.commands.keys().map(|k| (k.clone(), format!("app/{k}"))).collect(),
+            inputs: t
+                .commands
+                .keys()
+                .map(|k| (k.clone(), format!("app/{k}")))
+                .collect(),
             outputs: t.observations.keys().cloned().collect(),
             env: link_env("/tmp/rsb-link-client-stats.json"),
         },
@@ -161,9 +184,8 @@ pub fn app_dataflow(cfg: &RuntimeConfig) -> String {
 mod tests {
     use super::*;
 
-    const EXAMPLE: &str = include_str!(
-        "../../../../examples/openarm/openshell_openarm_example/config/runtime.yaml"
-    );
+    const EXAMPLE: &str =
+        include_str!("../../../../examples/openarm/openshell_openarm_example/config/runtime.yaml");
     const CHECKED_IN: &str =
         include_str!("../../../../examples/openarm/openshell_openarm_example/dora/dataflow.yaml");
 
@@ -185,7 +207,12 @@ mod tests {
     #[test]
     fn app_dataflow_only_exposes_configured_ids() {
         let y: serde_yaml::Value = serde_yaml::from_str(&app_dataflow(&cfg())).unwrap();
-        let app = y["nodes"].as_sequence().unwrap().iter().find(|n| n["id"] == "app").unwrap();
+        let app = y["nodes"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "app")
+            .unwrap();
         assert_eq!(app["outputs"].as_sequence().unwrap().len(), 1);
         assert!(app["inputs"]["safety_status"].is_string());
     }

@@ -21,7 +21,11 @@ use tokio::net::UnixListener;
 use tokio_stream::wrappers::UnixListenerStream;
 
 #[derive(Parser)]
-#[command(name = "openshell-robot-driver", version, about = "OpenShell compute driver for robot sandboxes")]
+#[command(
+    name = "openshell-robot-driver",
+    version,
+    about = "OpenShell compute driver for robot sandboxes"
+)]
 struct Args {
     /// Driver configuration (state_dir, registered robots).
     #[arg(long)]
@@ -37,7 +41,9 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env().add_directive("info".parse()?))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::from_default_env().add_directive("info".parse()?),
+        )
         .init();
     let args = Args::parse();
     let cfg = DriverConfig::load(&args.config).context("loading driver config")?;

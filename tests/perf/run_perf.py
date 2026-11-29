@@ -17,7 +17,6 @@ Writes docs/perf/results.json. Usage: python3 tests/perf/run_perf.py
 import json
 import os
 import pathlib
-import subprocess
 import sys
 import tempfile
 import time
@@ -77,8 +76,8 @@ def full_stack(work):
     try:
         time.sleep(8)
         rec = record_in(s.container('robot-control'), RECORD_S, 'latency')
-        stats = [docker_stats([s.container(x) for x in ('robot-control', 'robot-bridge', 'application')])
-                 for _ in range(3)]
+        names = [s.container(x) for x in ('robot-control', 'robot-bridge', 'application')]
+        stats = [docker_stats(names) for _ in range(3)]
         q = s.query()
         bench = [e for e in s.agent_events() if e['event'] == 'bench']
     finally:
@@ -165,7 +164,8 @@ def main():
     results['full_stack'] = full_stack(work)
     print('== standalone with safety', flush=True)
     results['standalone_with_safety'] = standalone(
-        '/opt/rsb/ws/install/openshell_openarm_example/share/openshell_openarm_example/config/controllers.yaml',
+        '/opt/rsb/ws/install/openshell_openarm_example/share/openshell_openarm_example/'
+        'config/controllers.yaml',
         'joint_state_broadcaster,safety_controller,arm_controller,gripper_controller', 'safety')
     print('== standalone without safety', flush=True)
     results['standalone_without_safety'] = standalone(

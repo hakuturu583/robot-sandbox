@@ -1,0 +1,240 @@
+# OpenShell Robot Runtime — Architecture
+
+本書は仕様書 (OpenShell Robot Runtime — Architecture & Implementation Specification) に対する
+実装上のアーキテクチャ、設計判断、仕様からの逸脱とその理由を記録する。
+
+## 1. 全体構成
+
+```
+Host Linux (dockerd, docker compose)
+│
+├── OpenShell Gateway ──(UDS gRPC: openshell.compute.v1.ComputeDriver)──┐
+│                                                                        │
+├── openshell-robot-driver  (信頼済み External Compute Driver, Rust)  ◀──┘
+│       │ docker compose (ホストのコンテナランタイムを直接操作 / DinD なし)
+│       ▼
+└── Robot Sandbox (compose project "osr-<sandbox-id>" / CLI では "rsb-<name>")
+    │
+    ├── Application Sandbox  [container: application]           ← 非信頼
+    │     dora run app_dataflow.yaml
+    │       ├── app (AI Agent / VLA / 任意コード; 例: dora/agent.py)
+    │       └── link (rsb-link-client)
+    │     network: none | egress   ipc: private   cap_drop: ALL
+    │     read_only rootfs, no-new-privileges, devices なし, docker.sock なし
+    │                    │
+    │      Unix domain socket (/run/rsb-link/link.sock) — 唯一の共有物
+    │                    │
+    └── ROS 2 Sandbox                                            ← 信頼
+          ├── robot-control  [Trusted Control Process]
+          │     ros2_control_node + SafetyController + Hardware Plugin
+          │     robot_state_publisher, spawners
+          │     network: "ros" (internal: true)   ipc: shareable
+          │     devices / SYS_NICE / rtprio は このコンテナにのみ付与
+          │     healthcheck: safety_controller が active であること
+          ├── robot-bridge  (net/ipc namespace を robot-control と共有)
+          │     dora run robot_dataflow.yaml
+          │       ├── observation (Dora ROS 2 Bridge: ROS 2 → Dora)
+          │       ├── command     (Dora ROS 2 Bridge: Dora → ROS 2, schema 検証)
+          │       └── link        (rsb-link-server: allow-list / size / rate 制限)
+          └── robot-nodes-N (任意の追加 ROS 2 ノード; 同一 namespace)
+```
+
+起動順序: `robot-control` (healthy = SafetyController active) → `robot-bridge` (healthy = link
+socket listen) → `application`。停止は逆順 (compose の依存関係逆順)。`robot-control` は SIGINT で
+停止し、SafetyController の `on_deactivate` が hold 指令を書き込む。
+
+### 1.1 制御経路 (Definition of Done)
+
+```
+app (Dora node) ─Arrow─▶ link client ═UDS═▶ link server ─▶ command node ─DDS─▶
+  /arm_controller/joint_trajectory ─▶ JointTrajectoryController
+    ─ reference interfaces "safety_controller/<joint>/position" ─▶ SafetyController
+      ─ filter chain + mandatory verification ─▶ hardware command interfaces
+        ─▶ mock_components/GenericSystem (OpenArm) ─▶ JointStateBroadcaster
+          ─▶ /joint_states ─DDS─▶ observation node ─▶ link server ═UDS═▶ link client ─▶ app
+```
+
+この経路はコンテナ上で実際に動作確認済み (docs/test-report.md)。
+
+## 2. コンポーネントと責務
+
+| Component | 実装 | 責務 |
+|---|---|---|
+| OpenShell | 既存 Gateway/CLI (fork なし) + External Compute Driver `robot` | Sandbox ライフサイクル API、ドライバ交渉 |
+| openshell-robot-driver | Rust (`crates/robot-compute-driver`) | ComputeDriver gRPC を UDS で提供し、Robot Sandbox を compose で構築 |
+| robot-runtime / `openshell-robot` CLI | Rust (`crates/robot-runtime`) | runtime.yaml → compose project (起動順序, namespace, devices, CPU, health) |
+| robot-config | Rust (`crates/robot-config`) | runtime.yaml の型・検証 (profile 規則, 隔離不変条件) |
+| dora-integration | Rust (`crates/dora-integration`) | 両側の Dora dataflow と link policy を生成 |
+| rsb_dora | Python (`openshell-robot/python`) | UDS link (server/client), ROS メッセージ Arrow schema |
+| Dora | dora-rs 1.1.0 (PyPI) | Sandbox 内の dataflow 実行, Dora ROS 2 Bridge (`dora.Ros2Context`) |
+| ROS 2 | Jazzy | 内部ロボティクス基盤 |
+| ros2_control_safety | C++ (`ros2_control_safety/*`) | SafetyController / Safety Filters / Robot Model |
+| OpenArm example | `examples/openarm/openshell_openarm_example` | 公式 description を include、mock hardware、Dora ノード、テスト |
+
+## 3. Safety Architecture
+
+### 3.1 標準インターフェースへの準拠
+
+* `safety_controllers/SafetyController` は `controller_interface::ChainableControllerInterface`
+  の pluginlib プラグイン。ros2_control 本体は無変更 (ros2_control 4.49.0 / ros2_controllers 4.43.0)。
+* Reference Interface 名は `<controller名>/<joint>/<interface>`。JTC は標準パラメータ
+  `command_joints: [safety_controller/<joint>]` でここへ書き込む (Jazzy で検証済み)。
+* Safety Filter は標準の `filters::FilterBase<safety_interfaces::SafetyFrame>` を実装し、
+  pluginlib の基底クラス `filters::FilterBase<safety_interfaces::SafetyFrame>`、パッケージ `filters`
+  に登録する。**標準の `filters::FilterChain<SafetyFrame>` でもロード可能** (テスト済み)。
+* パラメータは ros/filters 形式 (`filter_chain.filterN.{name,type,params.*}`) を Controller
+  Manager YAML に記述。URDF 独自タグなし。
+* 関節制限は URDF `<limit>` → `<ros2_control>` command_interface `min/max` → `joint_limits.<joint>.*`
+  (joint_limits 標準パラメータ) の順に取り込み、**後段は制限を緩められない (tighten only)**。
+* 状態は `diagnostic_msgs/DiagnosticArray` で `/diagnostics` と `~/status` に公開。
+
+### 3.2 SafetyFilterChain (最小限の拡張)
+
+`filters::FilterChain` を直接使わず、同じパラメータ形式・同じプラグインを読む
+`safety_controllers::SafetyFilterChain` を実装した。理由 (仕様 11.4 の「必要最小限の拡張」):
+
+| 必要な性質 | 標準 FilterChain | SafetyFilterChain |
+|---|---|---|
+| フィルター毎の実行時間計測 (16.4) | なし | 固定長ヒストグラム (割当なし) |
+| フィルター失敗を無視しない | update=false で以降を中断するが理由不明 | `FILTER_FAILURE` + `SAFE_STOP` を記録、例外も捕捉 |
+| filterN の欠番検出 | 最初の欠番で黙って打ち切る | 欠番があれば設定エラー (起動拒否) |
+| ロボットモデルでの事前検証 | なし | 任意フック `SafetyFilter::configure_model()` |
+| フレームのコピー | 毎フィルター 2 バッファ間コピー | in-place (コピーなし) |
+
+フィルターは `&in == &out` を許す in-place 実装で、標準チェーンとの互換性を維持している。
+
+### 3.3 判定と異常時動作
+
+| 判定 | 動作 |
+|---|---|
+| ALLOW | 指令をそのまま出力 |
+| MODIFY | フィルターが修正した値を出力 |
+| REJECT | **条件付き**フォールバック: 前回ハードウェアに送った指令が有限・制限内・(設定時) 実測との差が `reject_hold_tolerance` 以下なら保持。満たさなければ SAFE_STOP。連続 `max_consecutive_rejects` 回で SAFE_STOP へエスカレーション |
+| SAFE_STOP | pluginlib の `safety_controllers::SafeStopStrategy` (例: `HoldPositionStop` = 停止開始時の実測位置を保持・速度 0・effort hold/zero)。**ラッチ**され、信頼側サービス `~/reset_safe_stop` でのみ解除 |
+
+フィルター処理後に **必須検証** (有限値、位置/速度/加速度/effort のモデル制限、位置指令の速度制限)
+を必ず実行し、違反時は SAFE_STOP。
+
+ラッチは controller の再 activate でも解除されない。理由: 上流 controller の切替時に controller_manager
+は chained mode 切替のため SafetyController を deactivate/activate する。活性化時にラッチを解除すると
+**controller 切替で安全停止を迂回できる** ことを結合試験で発見し修正した (test_safety_chain.py test_05)。
+
+### 3.4 Watchdog / Freshness と信頼された指令受信時刻
+
+JTC は毎周期 reference を書き込むため、reference の更新では外部指令の途絶を検知できない。
+`IngressMonitor` は設定された入力トピック (`ingress.topics/types`) を `rclcpp::GenericSubscription`
+で購読し、**型に依存せず** 受信時刻と `std_msgs/Header` の stamp (CDR 先頭 8 byte) を lock-free な
+atomics に記録する。`WatchdogFilter` (受信時刻) と `FreshnessFilter` (受信時刻 − stamp) はこれを使う。
+制御ループ自体の停止に対しては、独立した Watchdog / ハードウェア E-Stop を併用すること (14 章)。
+
+### 3.5 Mandatory Safety Path (11.3) の検証結果
+
+| 要件 | 実現方法 | 検証 |
+|---|---|---|
+| 物理 Command Interface の排他使用 | SafetyController が対象関節の **全** command interface (position/velocity/effort) を claim。ResourceManager が排他を保証 | bypass_controller の activate 拒否 (test_07), OpenArm で velocity/effort も claim (test_bringup test_01) |
+| 上流は Reference Interface を使用 | `command_joints` | test_01 |
+| Safety 未起動なら制御開始しない | Reference Interface は SafetyController active 時のみ存在 → JTC が activate 不可 | test_08, test_startup_refusal, 起動時のレース (ログ) |
+| Safety 停止時に危険にならない | upstream が active の間は CM が deactivate を拒否。deactivate 時は hold 指令を書き込む | test_07, test_08 |
+| 実行時切替で迂回されない | 切替後も Safety 経由 / ラッチ維持 | test_05, test_07 |
+| 非信頼プロセスによる Controller 操作禁止 | **OS レベル**: アプリは ROS 2 ネットワーク・IPC に到達不能 | test_isolation.py |
+| 設定不正・プラグイン失敗で起動拒否 | configure 失敗 → inactive | test_startup_refusal (2 構成) |
+
+**Hardware Wrapper (`safety_hardware_adapter`) は実装していない。** Controller Chaining +
+ResourceManager の排他 + controller_manager サービスへの OS レベル到達不能化で上表の要件を満たせたため
+(仕様 11.3 の条件)。残余リスク: ROS 2 Sandbox 内の信頼された管理者は依然として
+controller_manager を操作できる (Production では ROS 2 CLI を管理者のみに制限する運用が前提)。
+Phase 7 で、管理者誤操作も防ぐ必要がある場合に Wrapper を追加する。
+
+## 4. 通信アーキテクチャ
+
+### 4.1 Dora の構成 — 仕様からの逸脱と理由
+
+仕様 8.2 は「Dora の Coordinator/Daemon/Bridge 設定は信頼領域で管理」「Agent に Dataflow 管理権限を
+与えない」「Dataflow 設定のみをセキュリティ境界とせず OS レベル制限と組み合わせる」を要求する。
+
+Dora 1.1 の Coordinator (TCP 6013, WebSocket) には認証がない。2 つの Sandbox に跨る 1 つの
+multi-machine dataflow にすると、アプリ側 Daemon/CLI が Coordinator に到達でき、任意の dataflow を
+信頼側 machine に deploy できてしまう。そこで:
+
+* 各 Sandbox がそれぞれ **自分の Dora dataflow** を `dora run` (Coordinator なし) で実行する。
+  ノード・dataflow YAML・ROS 2 bridge はすべて標準の Dora のもの。
+* 2 つの dataflow を **link** (`rsb_dora.link`) で接続する。1 本の Unix domain socket のみを共有し、
+  サンドボックス間に IP 経路は存在しない。
+* link server (信頼側) は command id の allow-list、メッセージ毎の最大サイズ、token bucket による
+  レート制限、Arrow IPC デコード、フレーム長検査を行い、違反をカウントして破棄する。
+* command ノード (信頼側) は受け取った Arrow をその ROS 型の厳密な schema に cast し、未知フィールド・
+  型不一致・オーバーフローを拒否する。アプリが ROS トピック名を選ぶことはない。
+
+### 4.2 OS レベルの隔離 (検証済み)
+
+| 対象 | 方法 |
+|---|---|
+| ROS 2 DDS | アプリは `ros` (internal) ネットワークに接続されない。network: none または別 bridge |
+| Dora Coordinator / Daemon | 信頼側は Coordinator を起動しない (`dora run`)。IP 経路なし |
+| Agnocast / DDS 共有メモリ | IPC namespace: ROS 2 Sandbox 内で共有 (`ipc: service:robot-control`)、アプリは private |
+| 物理デバイス | `devices` は robot-control のみ。アプリは cap_drop ALL / NoNewPrivs |
+| Docker ソケット | マウントしない。runtime.yaml の検証でも拒否 |
+| ファイルシステム | 全コンテナ read-only rootfs + tmpfs |
+
+### 4.3 Observation / Command インターフェース
+
+runtime.yaml の `transport.observations/commands` で公開トピックと型をロボット毎に指定する。
+`/controller_manager/*`, `/rosout`, `/parameter_events`, safety controller のインターフェースは
+設定検証で公開を拒否する。Dora ROS 2 bridge は `sensor_msgs/JointState`,
+`trajectory_msgs/JointTrajectory`, `diagnostic_msgs/DiagnosticArray` を直接扱えることを確認済み
+(publish 側は int32 等の厳密型が必要なため `rsb_dora.schemas` で cast)。
+
+## 5. OpenShell Integration
+
+* 既存拡張点 **External Compute Driver** を使用 (OpenShell 本体・proto は無変更。proto は
+  `crates/robot-compute-driver/proto/openshell` に commit 659b45f からそのまま vendoring)。
+* ゲートウェイ設定: `compute_driver = "robot"`, `[openshell.drivers.robot] socket_path`。
+* 交渉: protocol 1.0, capability `openshell.compute.contract`, admission policy 文字列を gateway の
+  既定値とバイト一致で返す (実 gateway で確認済み)。
+* `CreateSandbox`: caller の image → Application Sandbox。ROS 2 Sandbox はオペレーター登録済みの
+  ロボット設定 (`driver.yaml` の `robots`) のみ。caller は `driver_config.robot.robot` でロボット名を
+  選べるだけで、devices・ROS 設定・Dora 公開設定・safety 設定は指定できない。
+* `WatchSandboxes`: compose の状態から `Ready` 条件を配信 (`driver_reports_runtime_readiness = true`;
+  Ready = safety controller active + bridge + application running)。
+
+### 5.1 既知の制約: OpenShell Supervisor
+
+Application Sandbox には OpenShell Supervisor が入っていない。そのため:
+
+* Gateway の exec / ssh / port-forward / policy 配信は利用できない。
+* 本 OpenShell revision (659b45f) では gateway が **configuration admission を supervisor の
+  config session でのみ Accepted にする** ため、ドライバの Ready は受理される
+  (`Provisioning → Ready` をログで確認) ものの、Sandbox の表示 phase は `Provisioning` に戻る。
+  Robot Sandbox 自体は起動し、シナリオは完走し、`sandbox delete` で全コンテナが削除される。
+* 対応案 (未実装): アプリ側コンテナの生成を OpenShell 内蔵 docker driver
+  (`openshell-driver-docker`、driver_config `mounts` で link ディレクトリを渡す) に委譲する
+  合成ドライバにする。docker driver が必要とする supervisor/sandbox イメージ (quay.io) が本環境で
+  取得できなかったため検証できず、未実装とした。
+
+現時点で Application Sandbox の隔離は OpenShell の Landlock/seccomp/ネットワークプロキシではなく
+Docker の機構 (network none/別 bridge, cap_drop ALL, read-only, no-new-privileges) による。
+
+## 6. Agnocast
+
+ROS 2 Sandbox の IPC namespace を共有 (`ipc: shareable` / `service:robot-control`) し、アプリとは
+共有しない構成を compose 生成で実装済み (`robotics.agnocast.enabled` で `/dev/agnocast` と
+`LD_PRELOAD` heaphook を robot-control に付与、ホストに kmod が無ければ `up` 前に失敗)。
+Agnocast は kernel module (`/dev/agnocast`) が必須で、本環境では kmod をロードできないため
+**Agnocast を用いた転送試験は未実施** (Phase 5)。
+
+## 7. Development / Production
+
+| 項目 | 実装 |
+|---|---|
+| 外部 DDS | development で `external_dds: true` かつ profile が許可 → robot-control を host network。production では設定エラー |
+| アプリ volume | development のみ (テストの結果ディレクトリ等) |
+| ROS 2 ノード追加 | `robotics.launch` (同一 namespace)。production の動的追加は運用で制限 |
+| Safety Controller | 両 profile で必須 (`safety.required: true` 以外は設定エラー) |
+| Hardware 直接操作 | 両 profile で禁止 (`application.hardware_access: true` は設定エラー) |
+
+## 8. ベース OS / パッケージの選択
+
+本開発環境では `packages.ros.org` が到達不能だったため、ROS 2 Jazzy を **RoboStack** (conda-forge,
+`robostack-jazzy`) から導入したイメージ (`Dockerfile.ros2-base.robostack`) で全試験を実施した。
+apt 版 (`Dockerfile.ros2-base.apt`, CI の `ros2` ジョブ) は同等だが本環境では未実行。
+アプリイメージも Docker Hub のレート制限により `mambaorg/micromamba` ベースとした。
