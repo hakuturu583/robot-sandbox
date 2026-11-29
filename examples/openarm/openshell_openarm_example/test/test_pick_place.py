@@ -5,8 +5,8 @@
 Application Sandbox (pick_place_agent.py, no network, no ROS) -> Dora link ->
 SafetyController -> mujoco_ros2_control (official OpenArm v2.0 MJCF + 2 cubes).
 Both arms pick their cube and place it on its goal at the same time.
-Run with tests/run_e2e.sh (needs images rsb/openarm-robotics:jazzy and
-rsb/openarm-application-sim:latest).
+Run with tests/run_e2e.sh (needs images ghcr.io/hakuturu583/robot-sandbox/openarm-robotics:jazzy and
+ghcr.io/hakuturu583/robot-sandbox/openarm-application-sim:latest).
 """
 
 import os
@@ -15,7 +15,7 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'e2e'))
-from support import PKG, require_docker, sh, Stack  # noqa: E402
+from support import image, PKG, require_docker, sh, Stack  # noqa: E402
 
 GRIPPERS = ['left_gripper_controller', 'right_gripper_controller']
 
@@ -23,9 +23,9 @@ GRIPPERS = ['left_gripper_controller', 'right_gripper_controller']
 @pytest.fixture(scope='module')
 def run(tmp_path_factory):
     require_docker()
-    if sh(['docker', 'image', 'inspect', 'rsb/openarm-application-sim:latest'],
+    if sh(['docker', 'image', 'inspect', image('openarm-application-sim:latest')],
           check=False).returncode != 0:
-        pytest.skip('image rsb/openarm-application-sim:latest not built')
+        pytest.skip(f"image {image('openarm-application-sim:latest')} not built")
     s = Stack(tmp_path_factory.mktemp('sim'), name='openarm-sim-test',
               config=PKG / 'config' / 'runtime_sim.yaml')
     s.down()

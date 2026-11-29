@@ -39,14 +39,13 @@ docs/                    architecture.md, test-report.md, performance-report.md,
 
 ## Quick start
 
-前提: Docker (compose v2), Rust toolchain。
+前提: Docker (compose v2), Rust toolchain。イメージは GHCR で配布しています
+(`ghcr.io/hakuturu583/robot-sandbox/{ros2-base, openarm-robotics, openarm-application,
+openarm-application-sim, openarm-application-claude, openarm-application-claude-sim}`)。
 
 ```bash
-# 1. images
-docker build -f openshell-robot/docker/Dockerfile.ros2-base.robostack -t rsb/ros2-base:jazzy openshell-robot/docker
-docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.robotics -t rsb/openarm-robotics:jazzy .
-docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application -t rsb/openarm-application:latest .
-#    (TLS 中継プロキシ環境では各 build に --secret id=ca_bundle,src=<ca.crt> を追加)
+# 1. images: `up` pulls them automatically; to build them yourself instead:
+#    tools/build_images.sh [--ca-bundle <ca.crt>]   (same names as the published images)
 
 # 2. demo: Application Sandbox -> Dora -> SafetyController -> OpenArm mock -> Dora -> App
 (cd openshell-robot && cargo build)

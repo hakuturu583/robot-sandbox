@@ -21,6 +21,13 @@ PKG = HERE.parent.parent
 REPO = PKG.parent.parent.parent
 CLI = os.environ.get('RSB_CLI', str(REPO / 'openshell-robot/target/debug/openshell-robot'))
 CONFIG = PKG / 'config' / 'runtime.yaml'
+REGISTRY = 'ghcr.io/hakuturu583/robot-sandbox'
+
+
+def image(name):
+    """Full name of an example image (published on GHCR, or built locally with that name)."""
+    return f'{REGISTRY}/{name}'
+
 
 QUERY = r'''
 import json, sys, rclpy
@@ -168,7 +175,7 @@ def require_docker():
     import pytest
     if shutil.which('docker') is None or sh(['docker', 'info'], check=False).returncode != 0:
         pytest.skip('docker not available')
-    for img in ('rsb/openarm-robotics:jazzy', 'rsb/openarm-application:latest'):
+    for img in (image('openarm-robotics:jazzy'), image('openarm-application:latest')):
         if sh(['docker', 'image', 'inspect', img], check=False).returncode != 0:
             pytest.skip(f'image {img} not built (see README)')
     if not os.path.exists(CLI):

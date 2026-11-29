@@ -50,10 +50,8 @@ ros2 service call /safety_controller/reset_safe_stop std_srvs/srv/Trigger   # tr
 From the repository root:
 
 ```bash
-# images (add --secret id=ca_bundle,src=<ca.crt> behind a TLS-intercepting proxy)
-docker build -f openshell-robot/docker/Dockerfile.ros2-base.robostack -t rsb/ros2-base:jazzy openshell-robot/docker
-docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.robotics -t rsb/openarm-robotics:jazzy .
-docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application -t rsb/openarm-application:latest .
+# images: published on GHCR (ghcr.io/hakuturu583/robot-sandbox/...) and pulled by `up`;
+# or build them: tools/build_images.sh [--ca-bundle <ca.crt>]
 (cd openshell-robot && cargo build)
 
 CFG=examples/openarm/openshell_openarm_example/config/runtime.yaml
@@ -87,8 +85,6 @@ The node streams the current goals at 20 Hz over Dora; joint/speed limits, valid
 the watchdog stay on the trusted side (if the agent process dies, the robot stops).
 
 ```bash
-docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.claude \
-  -t rsb/openarm-application-claude:latest .
 export ANTHROPIC_API_KEY=...     # passed through (application.secret_env), never written to files
 CFG=examples/openarm/openshell_openarm_example/config/runtime_claude.yaml
 openshell-robot/target/debug/openshell-robot up $CFG
@@ -120,11 +116,6 @@ Application Sandbox (no network, no ROS)        ROS 2 Sandbox (trusted)
 ```
 
 ```bash
-docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.robotics -t rsb/openarm-robotics:jazzy .
-docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.claude \
-  -t rsb/openarm-application-claude:latest .        # after Dockerfile.application
-docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.sim \
-  -t rsb/openarm-application-sim:latest .
 CFG=examples/openarm/openshell_openarm_example/config/runtime_sim.yaml
 openshell-robot/target/debug/openshell-robot up $CFG
 docker logs -f rsb-openarm-sim-application-1          # steps of both arms (JSON lines)

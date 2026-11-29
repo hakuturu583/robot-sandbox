@@ -16,7 +16,7 @@ name: openarm-claude
 profile: development
 
 application:
-  image: rsb/openarm-application-claude:latest
+  image: ghcr.io/hakuturu583/robot-sandbox/openarm-application-claude:latest
   node: /opt/rsb/app/claude_agent.py
   runtime: openshell
   gpu: false
@@ -36,7 +36,7 @@ application:
     pids_limit: 512
 
 robotics:
-  image: rsb/openarm-robotics:jazzy
+  image: ghcr.io/hakuturu583/robot-sandbox/openarm-robotics:jazzy
   ros2:
     domain_id: 0
     external_dds: false

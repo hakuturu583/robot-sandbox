@@ -82,7 +82,7 @@ for event in node:
 アプリのイメージは、配布されている Application Sandbox のイメージに足すだけです。
 
 ```dockerfile title="Dockerfile"
-FROM rsb/openarm-application:latest
+FROM ghcr.io/hakuturu583/robot-sandbox/openarm-application:latest
 COPY wave.py /opt/rsb/app/wave.py
 ```
 

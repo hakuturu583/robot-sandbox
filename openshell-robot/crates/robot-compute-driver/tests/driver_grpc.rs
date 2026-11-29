@@ -250,7 +250,7 @@ async fn create_watch_ready_then_delete() {
     assert_eq!(y["services"]["application"]["image"], "my/agent:1");
     assert_eq!(
         y["services"]["robot-control"]["image"],
-        "rsb/openarm-robotics:jazzy"
+        "ghcr.io/hakuturu583/robot-sandbox/openarm-robotics:jazzy"
     );
     assert_eq!(y["services"]["application"]["environment"]["FOO"], "bar");
     assert!(y["services"]["application"]["environment"]

@@ -2,7 +2,7 @@
 # Development-only visualisation image: robotics image + RViz2 + Mesa software rendering.
 # Runs on the trusted side (joins the ROS 2 Sandbox network namespace), never in the
 # Application Sandbox.
-ARG ROBOTICS_IMAGE=rsb/openarm-robotics:jazzy
+ARG ROBOTICS_IMAGE=ghcr.io/hakuturu583/robot-sandbox/openarm-robotics:jazzy
 FROM ${ROBOTICS_IMAGE}
 USER root
 RUN --mount=type=secret,id=ca_bundle,required=false \

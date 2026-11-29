@@ -17,15 +17,15 @@ import time
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'e2e'))
-from support import PKG, require_docker, sh, Stack  # noqa: E402
+from support import image, PKG, require_docker, sh, Stack  # noqa: E402
 
 
 @pytest.fixture(scope='module')
 def run(tmp_path_factory):
     require_docker()
-    if sh(['docker', 'image', 'inspect', 'rsb/openarm-application-sim:latest'],
+    if sh(['docker', 'image', 'inspect', image('openarm-application-sim:latest')],
           check=False).returncode != 0:
-        pytest.skip('image rsb/openarm-application-sim:latest not built')
+        pytest.skip(f"image {image('openarm-application-sim:latest')} not built")
     s = Stack(tmp_path_factory.mktemp('demo'), name='openarm-safety-demo-test',
               config=PKG / 'config' / 'runtime_sim.yaml', env={'RSB_SCENARIO': 'safety_demo'})
     s.down()
