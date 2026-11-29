@@ -16,7 +16,7 @@ name: openarm-sim
 profile: development
 
 application:
-  image: rsb/openarm-application-sim:latest
+  image: ghcr.io/hakuturu583/robot-sandbox/openarm-application-sim:latest
   node: /opt/rsb/app/pick_place_agent.py
   runtime: openshell
   gpu: false
@@ -30,7 +30,7 @@ application:
     pids_limit: 256
 
 robotics:
-  image: rsb/openarm-robotics:jazzy
+  image: ghcr.io/hakuturu583/robot-sandbox/openarm-robotics:jazzy
   ros2:
     domain_id: 0
     external_dds: false

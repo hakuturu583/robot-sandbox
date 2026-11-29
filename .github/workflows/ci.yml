@@ -85,11 +85,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build images
         run: |
-          docker build -f openshell-robot/docker/Dockerfile.ros2-base.robostack -t rsb/ros2-base:jazzy openshell-robot/docker
-          docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.robotics -t rsb/openarm-robotics:jazzy .
-          docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application -t rsb/openarm-application:latest .
-          docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.claude -t rsb/openarm-application-claude:latest .
-          docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.sim -t rsb/openarm-application-sim:latest .
+          tools/build_images.sh all
       - run: pip install pytest pyyaml
       - run: tests/run_e2e.sh
   # Not run in CI: Agnocast (needs the agnocast kernel module on the runner), real OpenArm

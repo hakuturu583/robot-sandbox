@@ -1,13 +1,14 @@
 # syntax=docker/dockerfile:1.7
 # Application Sandbox image for the MuJoCo pick-and-place samples (untrusted side).
-# = Dockerfile.application.claude (Dora + claude-agent-sdk) + MuJoCo (Python, used only as
-# a kinematic model for IK) + the official OpenArm MJCF + the sample nodes.
+# = Dockerfile.application (Dora) + MuJoCo (Python, used only as a kinematic model for IK)
+# + the official OpenArm MJCF + the sample nodes. The Claude variant adds the Claude Agent
+# SDK on top (Dockerfile.application.claude with APPLICATION_IMAGE=<this image>).
 # No ROS 2, no simulator access: the robot is reached only through the Dora link.
 #
-# Build from the repository root (after Dockerfile.application and .claude):
+# Build from the repository root (after Dockerfile.application):
 #   docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.sim \
-#     -t rsb/openarm-application-sim:latest .
-ARG APPLICATION_IMAGE=rsb/openarm-application-claude:latest
+#     -t ghcr.io/hakuturu583/robot-sandbox/openarm-application-sim:latest .
+ARG APPLICATION_IMAGE=ghcr.io/hakuturu583/robot-sandbox/openarm-application:latest
 
 FROM mambaorg/micromamba:2.3.3 AS assets
 ARG OPENARM_MUJOCO_REPO=https://github.com/enactic/openarm_mujoco.git

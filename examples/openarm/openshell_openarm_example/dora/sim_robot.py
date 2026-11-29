@@ -61,6 +61,7 @@ class SimRobot:
         self.lock = threading.Lock()
         self.positions = {}
         self.velocities = {}
+        self.js_time = 0.0               # monotonic receipt time of the latest joint_states
         self.objects_ = {}
         self.safety = {}
         self.acks = collections.deque(maxlen=400)
@@ -87,6 +88,7 @@ class SimRobot:
             if eid == 'joint_states':
                 ROBOT_CLOCK.observe_message(msg)
                 with self.lock:
+                    self.js_time = time.monotonic()
                     self.positions.update(zip(msg['name'], msg['position']))
                     self.velocities.update(zip(msg['name'], msg['velocity'] or []))
                 self.got_state.set()
@@ -193,7 +195,7 @@ class SimRobot:
             s = dict(self.safety)
         st = (s.get('header') or {}).get('stamp') or {}
         window_end = (st.get('sec') or 0) + (st.get('nanosec') or 0) * 1e-9
-        if window_end > t_start_robot + 0.12:  # status windows of this motion only
+        if window_end > t_start_robot + 0.25:  # status windows of this motion only (~2 windows)
             for e in s.get('events') or []:
                 if e['joint'].startswith(f'openarm_{side}_') and e['decision'] >= 1:
                     collected[(e['joint'], e['code_name'])] = e
@@ -232,6 +234,10 @@ class SimRobot:
             if elapsed > duration + settle and (settled or elapsed > duration + 2 * settle):
                 outcome = 'limited' if events else 'not_reached'
                 break
+        with self.lock:
+            feedback_age = time.monotonic() - self.js_time
+        if outcome != 'safe_stop' and feedback_age > 1.0:
+            outcome = 'no_feedback'   # the observations stopped: the state above is stale
         acks = self._acks_since(out_id, t_start)
         rejected = sorted({a['reason'] for a in acks if a['result'] == 'rejected'})
         if rejected and not any(a['result'] == 'accepted' for a in acks):
@@ -245,6 +251,7 @@ class SimRobot:
                                'applied': round(e['applied'], 3)}
                               for (j, c), e in events.items()][:6],
             'elapsed_s': round(time.monotonic() - t_start, 2),
+            'feedback_age_s': round(feedback_age, 2),
         }
 
     def move_tcp(self, side, pos, duration=None, yaw=0.0):

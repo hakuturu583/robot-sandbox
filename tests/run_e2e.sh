@@ -1,7 +1,7 @@
 #!/bin/bash
 # Container end-to-end + isolation tests for the OpenArm example.
-# Prerequisites: docker (with compose), images rsb/openarm-robotics:jazzy,
-# rsb/openarm-application{,-claude,-sim}:latest (see README), `cargo build` in openshell-robot.
+# Prerequisites: docker (with compose), the example images (pulled from GHCR, or built with
+# tools/build_images.sh), `cargo build` in openshell-robot.
 # Tests whose application image is missing are skipped.
 set -euo pipefail
 cd "$(dirname "$0")/.."

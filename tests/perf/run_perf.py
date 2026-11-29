@@ -25,7 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'examples/openarm/openshell_openarm_example/test/e2e'))
 from support import sh, Stack  # noqa: E402
 
-IMAGE = 'rsb/openarm-robotics:jazzy'
+IMAGE = 'ghcr.io/hakuturu583/robot-sandbox/openarm-robotics:jazzy'
 RECORD_S = 30
 
 

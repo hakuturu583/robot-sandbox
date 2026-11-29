@@ -8,33 +8,47 @@
 
 ROS 2 をホストに入れる必要はありません。ROS 2 は信頼側のコンテナの中だけで動きます。
 
-## イメージをビルドする
+## イメージを用意する
 
-| イメージ | 役割 | 中身 |
+イメージは GitHub Container Registry で配布しています (`linux/amd64`)。
+
+| イメージ (`ghcr.io/hakuturu583/robot-sandbox/…`) | 役割 | 中身 |
 |---|---|---|
-| `rsb/ros2-base:jazzy` | ベース | ROS 2 Jazzy + ros2_control 4.49 (RoboStack) |
-| `rsb/openarm-robotics:jazzy` | **ROS 2 Sandbox (信頼)** | 安全コントローラ, OpenArm 公式モデル, mujoco_ros2_control, Dora ブリッジ |
-| `rsb/openarm-application:latest` | Application Sandbox (非信頼) | Python + Dora + デモエージェント (ROS 2 なし) |
-| `rsb/openarm-application-claude:latest` | 同上 | + Claude Agent SDK |
-| `rsb/openarm-application-sim:latest` | 同上 | + MuJoCo (IK 用) + ピック&プレースのエージェント |
+| `ros2-base:jazzy` | ベース | ROS 2 Jazzy + ros2_control 4.49 (RoboStack) |
+| `openarm-robotics:jazzy` | **ROS 2 Sandbox (信頼)** | 安全コントローラ, OpenArm 公式モデル, mujoco_ros2_control, Dora ブリッジ |
+| `openarm-application:latest` | Application Sandbox (非信頼) | Python + Dora + デモエージェント (ROS 2 なし) |
+| `openarm-application-sim:latest` | 同上 | + MuJoCo (IK 用) + ピック&プレースのエージェント |
+| `openarm-application-claude:latest` | 同上 | + Claude Agent SDK (mock のサンプル) |
+| `openarm-application-claude-sim:latest` | 同上 | sim + Claude Agent SDK |
 
-```bash
-git clone https://github.com/hakuturu583/robot-sandbox && cd robot-sandbox
+タグ: `jazzy` / `latest` (main の最新)、`sha-<コミット>` (固定)、`<バージョン>` (リリース)。
 
-E=examples/openarm/openshell_openarm_example/docker
-docker build -f openshell-robot/docker/Dockerfile.ros2-base.robostack -t rsb/ros2-base:jazzy openshell-robot/docker
-docker build -f $E/Dockerfile.robotics           -t rsb/openarm-robotics:jazzy .
-docker build -f $E/Dockerfile.application        -t rsb/openarm-application:latest .
-docker build -f $E/Dockerfile.application.claude -t rsb/openarm-application-claude:latest .
-docker build -f $E/Dockerfile.application.sim    -t rsb/openarm-application-sim:latest .
+=== "配布イメージを使う (おすすめ)"
 
-(cd openshell-robot && cargo build)
-alias openshell-robot=$PWD/openshell-robot/target/debug/openshell-robot
-```
+    ```bash
+    git clone https://github.com/hakuturu583/robot-sandbox && cd robot-sandbox
+    (cd openshell-robot && cargo build)
+    alias openshell-robot=$PWD/openshell-robot/target/debug/openshell-robot
+
+    # openshell-robot up が足りないイメージを自動で pull します。先に取得するなら:
+    docker pull ghcr.io/hakuturu583/robot-sandbox/openarm-robotics:jazzy
+    docker pull ghcr.io/hakuturu583/robot-sandbox/openarm-application:latest
+    ```
+
+=== "自分でビルドする"
+
+    ```bash
+    git clone https://github.com/hakuturu583/robot-sandbox && cd robot-sandbox
+    tools/build_images.sh            # all | base | robotics | apps  (配布と同じ名前で作る)
+    (cd openshell-robot && cargo build)
+    alias openshell-robot=$PWD/openshell-robot/target/debug/openshell-robot
+    ```
+
+    初回は 20〜40 分ほどかかります。
 
 !!! tip "TLS を中継するプロキシの内側でビルドする場合"
-    各 `docker build` に `--secret id=ca_bundle,src=<CA 証明書>` を付けてください。
-    ビルド中だけ CA として使われ、イメージには残りません。
+    `tools/build_images.sh all --ca-bundle <CA 証明書>` (個別の `docker build` なら
+    `--secret id=ca_bundle,src=<CA 証明書>`)。ビルド中だけ CA として使われ、イメージには残りません。
 
 !!! note "apt 版のベースイメージ"
     `Dockerfile.ros2-base.apt` は公式 `ros:jazzy` (apt) ベースの同等イメージです。

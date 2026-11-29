@@ -53,7 +53,7 @@ ClaudeAgentOptions(
 ```
 
 `outcome` は `reached` / `not_reached` / `limited` (安全コントローラが制限) /
-`rejected` (拒否) / `safe_stop` / `unreachable` (IK 解なし) のどれかです。
+`rejected` (拒否) / `safe_stop` / `unreachable` (IK 解なし) / `no_feedback` (観測が 1 s 以上届いていない) のどれかです。
 
 !!! warning "ネットワーク"
     Claude 版はアプリ側に外向きの通信 (`network: egress`) が必要です。本番では

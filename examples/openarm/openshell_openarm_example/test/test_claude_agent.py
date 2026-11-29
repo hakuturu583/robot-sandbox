@@ -6,7 +6,7 @@ The real claude-agent-sdk (and its bundled Claude Code CLI) runs in the Applicat
 Sandbox, but ANTHROPIC_BASE_URL points at a scripted mock of the Messages API
 (test/claude_mock). This checks the integration - tool exposure, the MCP tool path,
 Dora commands, feedback from the trusted side - not Claude's planning.
-Run with tests/run_e2e.sh (needs image rsb/openarm-application-claude:latest).
+Run with tests/run_e2e.sh (needs image ghcr.io/hakuturu583/robot-sandbox/openarm-application-claude:latest).
 """
 
 import json
@@ -18,7 +18,7 @@ import time
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'e2e'))
-from support import PKG, require_docker, sh, Stack  # noqa: E402
+from support import image, PKG, require_docker, sh, Stack  # noqa: E402
 
 MOCK_DIR = pathlib.Path(__file__).resolve().parent / 'claude_mock'
 
@@ -48,9 +48,9 @@ def read_jsonl(path):
 @pytest.fixture(scope='module')
 def run(tmp_path_factory):
     require_docker()
-    if sh(['docker', 'image', 'inspect', 'rsb/openarm-application-claude:latest'],
+    if sh(['docker', 'image', 'inspect', image('openarm-application-claude:latest')],
           check=False).returncode != 0:
-        pytest.skip('image rsb/openarm-application-claude:latest not built')
+        pytest.skip(f"image {image('openarm-application-claude:latest')} not built")
     s = Stack(tmp_path_factory.mktemp('claude'), name='openarm-claude-test',
               config=PKG / 'config' / 'runtime_claude.yaml', tweak=tweak)
     s.down()

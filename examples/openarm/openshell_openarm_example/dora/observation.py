@@ -37,16 +37,20 @@ def main():
     ros_paths = [os.path.join(p, 'share') for p in prefixes] or None
     q = queue.Queue(maxsize=1024)
     state = {'generation': 0, 'last_rx': 0.0, 'keep': []}
+    rx = {out_id: 0.0 for out_id in spec}            # last receipt per observation
+    sent = {out_id: 0 for out_id in spec}            # forwarded messages per observation
+    topic_gen = {out_id: 0 for out_id in spec}       # per-topic subscription generation
 
-    def poll(gen, out_id, sub, period):
+    def poll(gen, out_id, sub, period, tgen=0):
         last = 0.0
-        while state['generation'] == gen:
+        while state['generation'] == gen and topic_gen[out_id] == tgen:
             msg = sub.next()
             if msg is None:
                 time.sleep(0.001)  # next() does not block when idle: avoid a busy loop
                 continue
             now = time.monotonic()
             state['last_rx'] = now
+            rx[out_id] = now
             if period and now - last < period * 0.9:
                 continue  # throttle high rate topics (10 % jitter tolerance)
             last = now
@@ -62,17 +66,29 @@ def main():
         ctx = Ros2Context(ros_paths=ros_paths)
         ros = ctx.new_node(f'rsb_observation_{gen}', '/rsb_dora', Ros2NodeOptions(rosout=False))
         state['keep'] = [ctx, ros]           # keep the participant alive
-        for out_id, s in spec.items():
-            qos = Ros2QosPolicies(reliable=bool(s.get('reliable', True)), max_blocking_time=0.1)
-            sub = ros.create_subscription(ros.create_topic(s['topic'], bridge_type(s['type']), qos))
-            state['keep'].append(sub)
-            rate = float(s.get('max_rate_hz', 0) or 0)
-            threading.Thread(target=poll, args=(gen, out_id, sub, 1.0 / rate if rate > 0 else 0.0),
-                             daemon=True).start()
+        state['ros'] = ros
+        for out_id in spec:
+            subscribe_topic(out_id)
         state['since'] = time.monotonic()
+
+    def subscribe_topic(out_id):
+        """(Re)create the subscription of one observation on the current participant."""
+        s = spec[out_id]
+        topic_gen[out_id] += 1
+        ros = state['ros']
+        qos = Ros2QosPolicies(reliable=bool(s.get('reliable', True)), max_blocking_time=0.1)
+        sub = ros.create_subscription(ros.create_topic(s['topic'], bridge_type(s['type']), qos))
+        state['keep'].append(sub)
+        rate = float(s.get('max_rate_hz', 0) or 0)
+        threading.Thread(target=poll, args=(state['generation'], out_id, sub,
+                                            1.0 / rate if rate > 0 else 0.0, topic_gen[out_id]),
+                         daemon=True).start()
+        state.setdefault('topic_since', {})[out_id] = time.monotonic()
 
     subscribe()
     retries = 0
+    topic_retries = {out_id: 0 for out_id in spec}
+    last_report = time.monotonic()
     while True:
         # Discovery between the bridge's DDS participant and the ROS 2 graph has been seen
         # to fail occasionally (nothing at all received). The trusted topics (joint_states,
@@ -84,6 +100,20 @@ def main():
             print(f'observation: nothing received for 10 s, recreating the ROS 2 participant '
                   f'(retry {retries})', file=sys.stderr, flush=True)
             subscribe()
+        # A single topic can also stay silent (its reader never matched the writer):
+        # re-subscribe that topic. Harmless for topics that are legitimately quiet.
+        now = time.monotonic()
+        for out_id in spec:
+            since = state['topic_since'][out_id]
+            if rx[out_id] < since and now - since > 10.0 and topic_retries[out_id] < 5 \
+                    and state['last_rx'] >= state['since']:
+                topic_retries[out_id] += 1
+                print(f'observation: nothing on {out_id} for 10 s, re-subscribing '
+                      f'(retry {topic_retries[out_id]})', file=sys.stderr, flush=True)
+                subscribe_topic(out_id)
+        if now - last_report > 5.0:
+            print(json.dumps({'observations_forwarded': dict(sent)}), file=sys.stderr, flush=True)
+            last_report = now
         event = node.next(timeout=0.002)
         if event is not None and event['type'] == 'STOP':
             break
@@ -93,6 +123,7 @@ def main():
             except queue.Empty:
                 break
             node.send_output(out_id, msg)
+            sent[out_id] += 1
 
 
 if __name__ == '__main__':

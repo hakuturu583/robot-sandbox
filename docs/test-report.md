@@ -170,6 +170,17 @@ Hardware → JointState → Dora Observation → Application Sandbox` を **コ�
   Supervisor の config session でのみ Accepted になり、Supervisor を持たない Robot Sandbox は
   `ConfigurationPending` のまま (CLI の create 待機は timeout)。docs/architecture.md 5.1 参照。
 
+### 2.6 イメージ配布 (GHCR)
+
+`.github/workflows/images.yml` が main への push / `v*` タグで 6 イメージを
+`ghcr.io/hakuturu583/robot-sandbox/` に公開する (`jazzy`・`latest`・`sha-<commit>`・`<version>`)。
+ワークフロー自体はこの環境では実行できない (GitHub Actions 上でのみ)。ローカルでは
+`tools/build_images.sh` で同じ名前・同じ依存順にビルドし、E2E をそのイメージで実行した
+(36 passed)。観測が途中で届かなくなる不安定さの調査用に、観測ノードが 5 s ごとに転送数を出力し、
+トピック単位で 10 s 無受信なら購読し直すようにした。アプリ側は観測が 1 s 以上古いと `no_feedback`
+を返す。
+Claude 用の 2 イメージは claude-agent-sdk (MIT 表記) が同梱する Claude Code CLI をそのまま含む。
+
 ## 3. 未実施の試験と理由 (成功扱いにしない)
 
 | 試験 | 理由 |

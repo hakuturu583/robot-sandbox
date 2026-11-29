@@ -1,11 +1,13 @@
 # syntax=docker/dockerfile:1.7
 # Application Sandbox image with the Claude Agent SDK (untrusted side).
-# Same base as Dockerfile.application + claude-agent-sdk (bundles the Claude Code CLI).
+# = an application image + claude-agent-sdk (bundles the Claude Code CLI).
+#   APPLICATION_IMAGE=.../openarm-application      -> openarm-application-claude (mock sample)
+#   APPLICATION_IMAGE=.../openarm-application-sim  -> openarm-application-claude-sim (MuJoCo)
 #
 # Build from the repository root (after Dockerfile.application):
 #   docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application.claude \
-#     -t rsb/openarm-application-claude:latest .
-ARG APPLICATION_IMAGE=rsb/openarm-application:latest
+#     -t ghcr.io/hakuturu583/robot-sandbox/openarm-application-claude:latest .
+ARG APPLICATION_IMAGE=ghcr.io/hakuturu583/robot-sandbox/openarm-application:latest
 FROM ${APPLICATION_IMAGE}
 
 ARG CLAUDE_AGENT_SDK_VERSION=0.2.189

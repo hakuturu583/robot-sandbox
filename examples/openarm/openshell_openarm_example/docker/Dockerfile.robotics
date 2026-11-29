@@ -7,8 +7,8 @@
 #
 # Build from the repository root:
 #   docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.robotics \
-#     --build-arg ROS2_BASE=rsb/ros2-base:jazzy -t rsb/openarm-robotics:jazzy .
-ARG ROS2_BASE=rsb/ros2-base:jazzy
+#     --build-arg ROS2_BASE=ghcr.io/hakuturu583/robot-sandbox/ros2-base:jazzy -t ghcr.io/hakuturu583/robot-sandbox/openarm-robotics:jazzy .
+ARG ROS2_BASE=ghcr.io/hakuturu583/robot-sandbox/ros2-base:jazzy
 FROM ${ROS2_BASE}
 
 ARG OPENARM_DESCRIPTION_REPO=https://github.com/enactic/openarm_description.git

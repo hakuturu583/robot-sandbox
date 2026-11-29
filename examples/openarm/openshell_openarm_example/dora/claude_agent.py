@@ -202,8 +202,9 @@ def make_tools(robot, log):
             st = (safety.get('header') or {}).get('stamp') or {}
             window_end = (st.get('sec') or 0) + (st.get('nanosec') or 0) * 1e-9
             # Only status windows that ended after this move started belong to it
-            # (window = 0.1 s, so skip the first one that may still cover the last move).
-            events = (safety.get('events') or []) if window_end > t_start_wall + 0.12 else []
+            # (window = 0.1 s; the previous goal can still be in flight for one tick, so
+            # skip ~2 windows).
+            events = (safety.get('events') or []) if window_end > t_start_wall + 0.25 else []
             for e in events:
                 if e['joint'].startswith(f'openarm_{side}_') and e['decision'] >= 1:
                     limited_events[(e['joint'], e['code_name'])] = e

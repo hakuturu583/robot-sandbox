@@ -4,7 +4,7 @@
 #
 # Build from the repository root:
 #   docker build -f examples/openarm/openshell_openarm_example/docker/Dockerfile.application \
-#     -t rsb/openarm-application:latest .
+#     -t ghcr.io/hakuturu583/robot-sandbox/openarm-application:latest .
 FROM mambaorg/micromamba:2.3.3
 
 ARG DORA_VERSION=1.1.0
