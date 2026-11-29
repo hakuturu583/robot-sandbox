@@ -47,7 +47,7 @@ socket listen) → `application`。停止は逆順 (compose の依存関係逆�
 
 ```
 app (Dora node) ─Arrow─▶ link client ═UDS═▶ link server ─▶ command node ─DDS─▶
-  /arm_controller/joint_trajectory ─▶ JointTrajectoryController
+  /{left,right}_arm_controller/joint_trajectory ─▶ JointTrajectoryController (両腕)
     ─ reference interfaces "safety_controller/<joint>/position" ─▶ SafetyController
       ─ filter chain + mandatory verification ─▶ hardware command interfaces
         ─▶ mock_components/GenericSystem (OpenArm) ─▶ JointStateBroadcaster
