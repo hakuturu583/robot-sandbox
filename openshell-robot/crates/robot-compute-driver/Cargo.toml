@@ -1,5 +1,36 @@
 [package]
 name = "robot-compute-driver"
+description = "OpenShell external compute driver for robot sandboxes (Application + ROS 2 sandboxes)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[[bin]]
+name = "openshell-robot-driver"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+prost.workspace = true
+prost-types.workspace = true
+robot-config.workspace = true
+robot-runtime.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[build-dependencies]
+protoc-bin-vendored.workspace = true
+tonic-prost-build.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+hyper-util = { version = "0.1", features = ["tokio"] }
+tower = "0.5"
