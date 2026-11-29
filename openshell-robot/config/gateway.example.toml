@@ -1,0 +1,16 @@
+# Minimal OpenShell gateway configuration using the external robot compute driver
+# (local development: no TLS, no authentication). Tested with OpenShell 659b45f (dev).
+[openshell]
+version = 2
+
+[openshell.gateway]
+name = "robot-dev"
+compute_driver = "robot"
+disable_tls = true
+
+[openshell.gateway.auth]
+allow_unauthenticated_users = true
+
+[openshell.drivers.robot]
+socket_path = "/run/openshell/robot.sock"
+allow_driver_config = true

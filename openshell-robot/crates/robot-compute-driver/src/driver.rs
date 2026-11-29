@@ -343,7 +343,8 @@ impl RobotDriver {
     fn conditions(r: &Record, states: &[ServiceState]) -> (String, String, String) {
         let exp: Vec<&str> = r.expected.iter().map(|s| s.as_str()).collect();
         match r.lifecycle {
-            Lifecycle::Provisioning => ("False".into(), "Provisioning".into(), r.message.clone()),
+            // Reason strings must be in the gateway's transient list while not terminal.
+            Lifecycle::Provisioning => ("False".into(), "ContainerStarting".into(), r.message.clone()),
             Lifecycle::Failed => ("False".into(), "ProvisioningFailed".into(), r.message.clone()),
             Lifecycle::Stopped => ("False".into(), "Stopped".into(), "robot sandbox stopped".into()),
             Lifecycle::Running => {
@@ -354,10 +355,10 @@ impl RobotDriver {
                         "safety controller active, bridge and application running".into(),
                     )
                 } else if !robot_runtime::is_ready(states, &["robot-control"]) {
-                    ("False".into(), "SafetyPathUnavailable".into(),
-                     "trusted control process not healthy".into())
+                    ("False".into(), "HealthcheckStarting".into(),
+                     "trusted control process (safety controller) not healthy yet".into())
                 } else {
-                    ("False".into(), "ApplicationNotRunning".into(), format!("{states:?}"))
+                    ("False".into(), "DependenciesNotReady".into(), format!("application not running: {states:?}"))
                 }
             }
         }

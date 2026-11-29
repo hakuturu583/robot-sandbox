@@ -1,0 +1,10 @@
+# openshell-robot-driver operator configuration (trusted).
+state_dir: /var/lib/openshell-robot
+# Must equal `allow_driver_config` in the gateway's [openshell.drivers.robot] section.
+allow_driver_config: true
+up_timeout_s: 300
+default_robot: openarm
+# Robots registered by the operator. Callers can only select one of these by name:
+#   openshell sandbox create --driver-config-json '{"robot":{"robot":"openarm"}}' ...
+robots:
+  openarm: /etc/openshell-robot/robots/openarm/runtime.yaml
