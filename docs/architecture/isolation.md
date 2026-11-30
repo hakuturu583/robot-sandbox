@@ -55,6 +55,31 @@ dataflow と link の許可リストは `runtime.yaml` から自動生成され�
 ## OpenShell との統合
 
 `openshell-robot-driver` は OpenShell の **外部 compute driver** (`robot`) です。
-`openshell sandbox create` で渡されたイメージを Application Sandbox にし、ROS 2 Sandbox は
-オペレーターが登録したロボット定義からだけ作ります (呼び出し側がハードウェア側の構成を
-選べない)。既知の制約は [詳細設計 5.1](../architecture.md#51-既知の制約-openshell-supervisor) を参照。
+ROS 2 Sandbox はオペレーターが登録したロボット定義からだけ作ります (呼び出し側が
+ハードウェア側の構成を選べない)。
+
+`application_driver` を設定すると、Application Sandbox は OpenShell の docker ドライバ
+(無改変) が作り、アプリは **OpenShell の sandbox runtime + Supervisor** の下で動きます。
+
+```mermaid
+flowchart TB
+  GW["OpenShell gateway"] -- "compute driver gRPC" --> RD["openshell-robot-driver"]
+  RD -- "docker compose" --> T["ROS 2 Sandbox<br/>robot-control + robot-bridge"]
+  RD -- "compute driver gRPC<br/>(app 部分だけ)" --> DD["openshell-driver-docker"]
+  DD --> APP["app コンテナ<br/>openshell-sandbox (PID 1)<br/>Landlock・seccomp・net broker<br/>→ dora run"]
+  DD --> SUP["supervisor コンテナ"]
+  SUP <-- "セッション・設定・exec" --> GW
+  APP <-. "Unix ソケット (制御)" .-> SUP
+  APP <== "Dora link (bind mount)" ==> T
+```
+
+| 隔離の層 | `application_driver` なし | あり |
+|---|---|---|
+| Docker | network none, cap_drop ALL, read-only, no-new-privileges | network none, cap_drop ALL, no-new-privileges |
+| ファイルシステム | read-only rootfs | **Landlock** (ポリシーで読み書き範囲を指定) |
+| システムコール | Docker 既定の seccomp | **seccomp** (OpenShell runtime) |
+| ネットワーク | なし / egress | なし (ポリシーと provider 経由のみ) |
+| gateway の phase | Ready で安定しない | **Ready** |
+| exec / ポリシー配信 | 不可 | **可** |
+
+詳しくは [詳細設計 5.1](../architecture.md#51-openshell-supervisor-と-application-sandbox-application_driver)。

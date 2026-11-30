@@ -248,22 +248,53 @@ runtime.yaml の `transport.observations/commands` で公開トピックと型�
 * `WatchSandboxes`: compose の状態から `Ready` 条件を配信 (`driver_reports_runtime_readiness = true`;
   Ready = safety controller active + bridge + application running)。
 
-### 5.1 既知の制約: OpenShell Supervisor
+### 5.1 OpenShell Supervisor と Application Sandbox (application_driver)
 
-Application Sandbox には OpenShell Supervisor が入っていない。そのため:
+OpenShell gateway がサンドボックスを Ready にするには、ドライバの Ready に加えて、
+サンドボックス内の **OpenShell Supervisor** が gateway とセッションを張り、配信された設定
+(ポリシー) を受け入れたと報告する必要がある (configuration admission)。Supervisor は
+アプリのコンテナの PID 1 として動く **OpenShell sandbox runtime** (`openshell-sandbox`:
+Landlock・seccomp・ネットワークブローカー) と組で動く。
 
-* Gateway の exec / ssh / port-forward / policy 配信は利用できない。
-* 本 OpenShell revision (659b45f) では gateway が **configuration admission を supervisor の
-  config session でのみ Accepted にする** ため、ドライバの Ready は受理される
-  (`Provisioning → Ready` をログで確認) ものの、Sandbox の表示 phase は `Provisioning` に戻る。
-  Robot Sandbox 自体は起動し、シナリオは完走し、`sandbox delete` で全コンテナが削除される。
-* 対応案 (未実装): アプリ側コンテナの生成を OpenShell 内蔵 docker driver
-  (`openshell-driver-docker`、driver_config `mounts` で link ディレクトリを渡す) に委譲する
-  合成ドライバにする。docker driver が必要とする supervisor/sandbox イメージ (quay.io) が本環境で
-  取得できなかったため検証できず、未実装とした。
+この配線は OpenShell の docker compute driver (`openshell-driver-docker`) が実装している
+(非公開モジュール)。robot ドライバはこれを再実装せず、**Application Sandbox の作成を docker
+ドライバに委譲する** (driver.yaml の `application_driver.socket`):
 
-現時点で Application Sandbox の隔離は OpenShell の Landlock/seccomp/ネットワークプロキシではなく
-Docker の機構 (network none/別 bridge, cap_drop ALL, read-only, no-new-privileges) による。
+```
+gateway ──(compute driver gRPC)──▶ openshell-robot-driver
+                                     ├─ docker compose: robot-control + robot-bridge (信頼側)
+                                     └─(compute driver gRPC)─▶ openshell-driver-docker (無改変)
+                                            ├─ app コンテナ: openshell-sandbox (PID 1) → dora run
+                                            └─ supervisor コンテナ ──▶ gateway (セッション・設定)
+```
+
+* 作成順: 信頼側 (安全コントローラが active・link ソケット) → app。app には Dora link の
+  ディレクトリ (読み書き) と dataflow / link ポリシー (読み取り専用) だけを bind mount で渡す。
+  同じ sandbox id・gateway の launch authentication をそのまま渡すので、Supervisor の資格情報は
+  docker ドライバが Supervisor にだけ渡す (アプリには渡らない)。
+* 状態: 信頼側が健全な間は docker ドライバの状態をそのまま返す。ケイパビリティは
+  `driver_reports_runtime_readiness=false` (gateway は Supervisor のセッションと設定報告も待つ)。
+* stop / start / delete も転送する (delete はアプリ → 信頼側の順。信頼側が最後に安全停止)。
+* アプリのイメージは `/etc/openshell/policy.yaml` に既定ポリシーを同梱する (gateway に
+  ポリシーが渡されなかった時に Supervisor が使う): `/opt/conda`・`/opt/rsb` 読み取り専用、
+  `/run/rsb-link`・`/tmp`・`/dev/shm` 読み書き、ネットワークなし。
+* 結果 (実 gateway, `tests/run_openshell_gateway.sh`): phase **Ready** (Supervisor session
+  connected, ConfigurationAccepted)、`openshell sandbox exec` 可、デモシナリオ完走、delete で
+  全コンテナ削除。アプリの中は uid 1500・CapEff 0・NoNewPrivs 1・seccomp 有効、Landlock で
+  `/opt/rsb` への書き込み不可。
+* LLM API: OpenShell の provider で鍵を渡す (`openshell/claude-code-robot.yaml`)。鍵は
+  Supervisor のプロキシが `api.anthropic.com` 宛てのリクエストにだけヘッダとして付け、アプリの
+  環境変数には入らない (この経路は未試験: API キーなし)。
+* 要件: Linux 6.2 以上 (Landlock ABI v3+)、Docker Engine 28 以上、gateway・Supervisor・runtime は
+  同じ OpenShell リビジョン。Supervisor イメージ / musl の `openshell-sandbox` が必要
+  (本環境では quay.io から取得できないためソースからビルド)。
+* アプリの main process の標準出力はコンテナのログではなく OpenShell 側に流れる
+  (`openshell logs`、またはアプリ自身の結果ファイルを `exec` で読む)。
+
+`application_driver` を設定しない場合は従来どおり robot ドライバ自身がアプリのコンテナを
+Docker の隔離 (network none / 別 bridge, cap_drop ALL, read-only, no-new-privileges) で起動する。
+この場合 Supervisor がいないため gateway の phase は Ready で安定せず、exec / ssh / ポリシー配信は
+使えない。
 
 ## 6. Agnocast
 

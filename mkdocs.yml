@@ -79,6 +79,7 @@ nav:
       - 4. Claude に操作させる: tutorials/claude.md
       - 5. 自分のアプリを書く: tutorials/write-an-app.md
       - 6. 安全フィルタを設定する: tutorials/safety-config.md
+      - 7. OpenShell gateway で動かす: tutorials/openshell.md
   - アーキテクチャ:
       - architecture/index.md
       - 指令と安全の経路: architecture/safety-path.md

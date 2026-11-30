@@ -1,0 +1,22 @@
+# openshell-driver-docker (OpenShell, unmodified) used by the robot driver to create the
+# Application Sandbox with the OpenShell sandbox runtime + supervisor
+# (driver.yaml: application_driver.socket). Run it on the same host, as the same user:
+#
+#   openshell-driver-docker --bind-socket /run/openshell/robot-app.sock \
+#     --config /etc/openshell-robot/docker-driver.toml --gateway-bind 127.0.0.1:8080 \
+#     --admission-config-json \
+#     '{"allow_driver_config":true,"resource_admission":{"enabled":false,"required_labels":{}}}'
+#
+# allow_driver_config / disabled resource admission: the robot driver passes the Dora link
+# directory and the dataflow files as bind mounts (the only driver config it sends).
+
+# Trusted runtime and supervisor of the same OpenShell revision as the gateway:
+#   static (musl) openshell-sandbox on the host, or `sandbox_runtime_image`
+supervisor_bin = "/usr/local/libexec/openshell/openshell-sandbox"
+supervisor_image = "quay.io/ai-openshell/supervisor:latest"
+image_pull_policy = "if_not_present"
+sandbox_label = "openshell"
+# Supervisor-compatible default; set RuntimeDefault when the host has AppArmor.
+app_armor_profile = "Unconfined"
+# The link directory is a host bind mount (read-write) into the Application Sandbox.
+enable_bind_mounts = true

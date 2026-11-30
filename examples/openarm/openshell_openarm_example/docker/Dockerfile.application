@@ -22,6 +22,8 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
     if [ -f /run/secrets/ca_bundle ]; then export PIP_CERT=/run/secrets/ca_bundle; fi; \
     pip install --no-cache-dir --no-deps /opt/rsb/python
 COPY examples/openarm/openshell_openarm_example/dora/agent.py /opt/rsb/app/agent.py
+# OpenShell sandbox policy used when the application runs under the OpenShell runtime.
+COPY examples/openarm/openshell_openarm_example/openshell/policy.yaml /etc/openshell/policy.yaml
 RUN chmod 0755 /opt/rsb/app/agent.py && useradd -u 1500 -m -s /usr/sbin/nologin agent
 USER agent
 WORKDIR /home/agent

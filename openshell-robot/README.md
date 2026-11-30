@@ -55,11 +55,18 @@ openshell sandbox create --name demo --detach \
 openshell sandbox delete demo
 ```
 
-`config/driver.example.yaml`, `config/gateway.example.toml`. The caller's image becomes the
-Application Sandbox; the ROS 2 Sandbox comes from operator-registered robots only.
-`allow_driver_config` must be identical in driver and gateway configuration (it is part of
-the admission policy acknowledgement). Limitation: no OpenShell supervisor runs in robot
-sandboxes yet (no exec/ssh, gateway phase stays Provisioning) — see `docs/architecture.md` §5.1.
+`config/driver.example.yaml`, `config/gateway.example.toml`. The ROS 2 Sandbox comes from
+operator-registered robots only. `allow_driver_config` must be identical in driver and
+gateway configuration (it is part of the admission policy acknowledgement).
+
+With `application_driver: {socket: ...}` in driver.yaml the Application Sandbox is created by
+OpenShell's own docker compute driver (`openshell-driver-docker`, unmodified,
+`config/docker-driver.example.toml`): the application runs under the OpenShell sandbox
+runtime and supervisor, so the sandbox reaches phase Ready and `openshell sandbox exec` works.
+The robot driver starts the trusted side first and passes the application only the Dora link
+directory and dataflow files as mounts. Without it, the robot driver starts the application
+container itself (no supervisor: the gateway phase does not settle on Ready). Details:
+`docs/architecture.md` §5.1, `tests/run_openshell_gateway.sh`.
 
 ## Tests
 

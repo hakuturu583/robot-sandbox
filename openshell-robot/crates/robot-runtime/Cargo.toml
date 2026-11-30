@@ -16,3 +16,6 @@ dora-integration.workspace = true
 robot-config.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

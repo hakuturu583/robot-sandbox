@@ -1,0 +1,32 @@
+# OpenShell provider profile for the Claude samples (claude_agent.py, claude_pick_place.py)
+# when the application runs under the OpenShell sandbox runtime. Based on OpenShell's
+# providers/claude-code.yaml; `binaries` names the Claude Code CLI bundled with
+# claude-agent-sdk in the robot application images.
+#
+#   openshell provider profile import -f openshell/claude-code-robot.yaml --global
+#   openshell provider create ... (ANTHROPIC_API_KEY)  ->  openshell sandbox create --provider <name> ...
+#
+# The API key is injected by the supervisor's proxy as the x-api-key header for these
+# endpoints only; it is not placed in the application's environment.
+id: claude-code-robot
+display_name: Claude Code (robot application images)
+description: Claude Agent SDK bundled CLI in the robot application images
+category: agent
+inference_capable: true
+credentials:
+  - name: api_key
+    description: Anthropic API key used by the Claude Agent SDK
+    env_vars: [ANTHROPIC_API_KEY, CLAUDE_API_KEY]
+    required: true
+    auth_style: header
+    header_name: x-api-key
+discovery:
+  credentials: [api_key]
+endpoints:
+  - host: api.anthropic.com
+    port: 443
+    protocol: rest
+    access: read-write
+    enforcement: enforce
+binaries:
+  - /opt/conda/lib/python3.12/site-packages/claude_agent_sdk/_bundled/claude

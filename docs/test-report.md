@@ -30,10 +30,10 @@ OpenArm v2.0 の公式 bimanual preset をそのまま使用 (16 関節: 両腕 
 | # | Suite | Command | Result |
 |---|---|---|---|
 | 1 | colcon (C++ unit + ROS 2 launch tests, mock hardware) | `colcon build --cmake-args -GNinja && colcon test --packages-skip openarm_description zed_description && colcon test-result --all` | **67 tests, 0 failures** |
-| 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **27 passed**, clippy clean |
+| 2 | Rust (config / dora-gen / compose / driver gRPC) | `cd openshell-robot && cargo test` / `cargo clippy --all-targets -- -D warnings` | **29 passed**, clippy clean |
 | 3 | Python link / schemas / ack / validation | `PYTHONPATH=openshell-robot/python pytest openshell-robot/python/tests` | **13 passed** |
 | 4 | Container E2E + Isolation + Claude Agent SDK node + MuJoCo pick-and-place + 安全デモ | `tests/run_e2e.sh` | **36 passed** (352 s) — 下記の不安定さを修正後の連続実行: 36 passed / 35+1 failed (`test_claude_agent` の判定が厳しすぎた → 修正後は単体で再確認) / 36 passed |
-| 5 | Real OpenShell gateway + driver | `OPENSHELL_BIN=... tests/run_openshell_gateway.sh` | **Partial** (下記) |
+| 5 | Real OpenShell gateway + driver (+ OpenShell Supervisor) | `OPENSHELL_BIN=... OPENSHELL_SANDBOX_BIN=... tests/run_openshell_gateway.sh` | **OK** (下記) |
 | 6 | Performance | `python3 tests/perf/run_perf.py` | [performance-report.md](performance-report.md) |
 | 8 | ドキュメント (MkDocs, strict) + Mermaid 図 16 個の描画確認 | `mkdocs build --strict` | ✅ |
 | 7 | Python lint | `flake8 --max-line-length 110 ...` | clean |
@@ -158,17 +158,29 @@ Hardware → JointState → Dora Observation → Application Sandbox` を **コ�
 
 ### 2.5 OpenShell Gateway 結合 (tests/run_openshell_gateway.sh)
 
-実 OpenShell gateway (`compute_driver = "robot"`) + CLI で実施:
+実 OpenShell gateway (`compute_driver = "robot"`) + CLI、NVIDIA/OpenShell `659b45f` をソースから
+ビルド (gateway・CLI・docker ドライバ・Supervisor・musl の sandbox runtime)。
 
-* ✅ ドライバ交渉 (`openshell gateway info`: `robot (compute-driver) openshell-robot/compute 0.1.0 (protocol 1.0)`)
-* ✅ `openshell sandbox create --driver-config-json '{"robot":{"robot":"openarm"}}'` →
-  ValidateSandboxCreate / CreateSandbox → Robot Sandbox 起動 (control healthy → bridge healthy → app)
-* ✅ Gateway が driver の `Ready=True` を受理 (`old_phase=Provisioning new_phase=Ready` をログで確認)
-* ✅ OpenShell 管理下の Sandbox でエージェントシナリオ完走 (watchdog SAFE_STOP 0.60 s)
+**MODE=supervisor (既定、`application_driver` あり)** — `OPENSHELL_GATEWAY_E2E_OK (supervisor)`:
+
+* ✅ `openshell sandbox create --driver-config-json '{"robot":{"robot":"openarm"}}'` → 信頼側
+  (control healthy → bridge healthy) → docker ドライバ経由で app + Supervisor
+* ✅ **phase Ready** (16〜22 s): `Ready: True (DependenciesReady) - Supervisor session connected`、
+  `ConfigurationReady: True (ConfigurationAccepted)`
+* ✅ `openshell sandbox exec`: uid 1500、CapEff 0、NoNewPrivs 1、Seccomp 2、`/run/rsb-link/link.sock`
+  が見える、Landlock で `/opt/rsb` への書き込み拒否
+* ✅ OpenShell runtime 配下でデモシナリオ完走 (watchdog SAFE_STOP 0.55 s)
 * ✅ `openshell sandbox delete` → 全コンテナ削除 (残 0)
-* ❌ **Sandbox phase が Ready で安定しない**: gateway の configuration admission は OpenShell
-  Supervisor の config session でのみ Accepted になり、Supervisor を持たない Robot Sandbox は
-  `ConfigurationPending` のまま (CLI の create 待機は timeout)。docs/architecture.md 5.1 参照。
+* 途中で見つけた点: 既定ポリシーでは `/opt/conda` の dora を実行できない (Landlock) → イメージに
+  `/etc/openshell/policy.yaml` を同梱。アプリの標準出力はコンテナのログに出ない → 結果ファイルを
+  exec で確認。
+* robot ドライバの委譲ロジックは偽の docker ドライバを使う gRPC テストでも確認
+  (`application_is_delegated_to_the_docker_driver`: 作成順、転送内容、状態の合成、削除順)。
+
+**MODE=legacy (`application_driver` なし)**: create / シナリオ / delete は動くが、Supervisor が
+いないため gateway の phase は Ready で安定しない (従来どおり) — `OPENSHELL_GATEWAY_E2E_OK (legacy)`。
+
+未試験: Claude サンプルを provider 経由で動かす経路 (API キーなし)。
 
 ### 2.6 イメージ配布 (GHCR)
 

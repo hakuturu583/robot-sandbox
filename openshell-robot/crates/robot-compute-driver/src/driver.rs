@@ -11,6 +11,13 @@
 //! Callers can only *select* an operator-registered robot by name
 //! (`--driver-config-json '{"robot":{"robot":"openarm"}}'`); they cannot pass devices,
 //! ROS settings, Dora exposure or safety settings.
+//!
+//! With `application_driver` configured, the Application Sandbox is delegated to
+//! OpenShell's own docker compute driver (`openshell-driver-docker`, unmodified): the
+//! application then runs under the OpenShell sandbox runtime (Landlock, seccomp, network
+//! policy) with an OpenShell supervisor, so gateway configuration admission, exec and
+//! policy delivery work. This driver keeps the trusted side (ROS 2 Sandbox) and passes the
+//! application only the Dora link directory and its dataflow files as mounts.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -93,6 +100,20 @@ pub struct DriverConfig {
     /// Seconds to wait for a robot sandbox to become healthy.
     #[serde(default = "default_up_timeout")]
     pub up_timeout_s: u32,
+    /// Delegate the Application Sandbox to OpenShell's docker compute driver.
+    #[serde(default)]
+    pub application_driver: Option<AppDriverConfig>,
+}
+
+/// The OpenShell docker compute driver (`openshell-driver-docker`) that creates the
+/// Application Sandbox. Operator-run, same host and user as this driver; it needs
+/// `enable_bind_mounts`, `allow_driver_config` and resource admission disabled (the link
+/// directory is passed as a bind mount).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AppDriverConfig {
+    /// Unix socket of the docker driver (`--bind-socket`).
+    pub socket: PathBuf,
 }
 
 fn default_up_timeout() -> u32 {
@@ -184,6 +205,9 @@ pub struct Record {
     pub expected: Vec<String>,
     pub lifecycle: Lifecycle,
     pub message: String,
+    /// The Application Sandbox is managed by the docker compute driver.
+    #[serde(default)]
+    pub delegated: bool,
 }
 
 impl Record {
@@ -192,9 +216,104 @@ impl Record {
     }
 }
 
+type AppClient = compute_driver_client::ComputeDriverClient<tonic::transport::Channel>;
+
+/// Client of the docker compute driver (connected lazily, reconnected on failure).
+pub struct AppDriver {
+    socket: PathBuf,
+    client: Mutex<Option<AppClient>>,
+}
+
+impl AppDriver {
+    pub fn new(socket: PathBuf) -> Self {
+        Self {
+            socket,
+            client: Mutex::new(None),
+        }
+    }
+
+    async fn client(&self) -> Result<AppClient, Status> {
+        let mut guard = self.client.lock().await;
+        if let Some(c) = guard.as_ref() {
+            return Ok(c.clone());
+        }
+        let path = self.socket.clone();
+        let channel = tonic::transport::Endpoint::try_from("http://[::]:50051")
+            .map_err(|e| Status::internal(e.to_string()))?
+            .connect_with_connector(tower::service_fn(move |_: tonic::transport::Uri| {
+                let path = path.clone();
+                async move {
+                    let stream = tokio::net::UnixStream::connect(path).await?;
+                    Ok::<_, std::io::Error>(hyper_util::rt::TokioIo::new(stream))
+                }
+            }))
+            .await
+            .map_err(|e| {
+                Status::unavailable(format!(
+                    "application driver at {} not reachable: {e}",
+                    self.socket.display()
+                ))
+            })?;
+        let c = AppClient::new(channel);
+        *guard = Some(c.clone());
+        Ok(c)
+    }
+
+    async fn reset(&self) {
+        *self.client.lock().await = None;
+    }
+}
+
+fn json_to_struct(v: &serde_json::Value) -> prost_types::Struct {
+    use prost_types::value::Kind;
+    fn val(v: &serde_json::Value) -> prost_types::Value {
+        let kind = match v {
+            serde_json::Value::Null => Kind::NullValue(0),
+            serde_json::Value::Bool(b) => Kind::BoolValue(*b),
+            serde_json::Value::Number(n) => Kind::NumberValue(n.as_f64().unwrap_or_default()),
+            serde_json::Value::String(s) => Kind::StringValue(s.clone()),
+            serde_json::Value::Array(a) => Kind::ListValue(prost_types::ListValue {
+                values: a.iter().map(val).collect(),
+            }),
+            serde_json::Value::Object(_) => Kind::StructValue(json_to_struct(v)),
+        };
+        prost_types::Value { kind: Some(kind) }
+    }
+    prost_types::Struct {
+        fields: v
+            .as_object()
+            .map(|o| o.iter().map(|(k, x)| (k.clone(), val(x))).collect())
+            .unwrap_or_default(),
+    }
+}
+
+/// The sandbox request forwarded to the docker compute driver for the Application
+/// Sandbox: same identity and launch authentication, the robot's application image and
+/// command, and as the only driver config the Dora link directory + dataflow mounts.
+pub fn app_sandbox(sb: &DriverSandbox, rc: &RuntimeConfig, state_dir: &Path) -> DriverSandbox {
+    let mut app = sb.clone();
+    let spec = app.spec.get_or_insert_with(Default::default);
+    spec.command = robot_runtime::app_command(rc);
+    let tmpl = spec.template.get_or_insert_with(Default::default);
+    tmpl.image = rc.application.image.clone();
+    let mounts: Vec<serde_json::Value> = robot_runtime::app_mounts(state_dir)
+        .into_iter()
+        .map(|(src, target, writable)| {
+            serde_json::json!({"type": "bind", "source": src.display().to_string(),
+                               "target": target, "read_only": !writable})
+        })
+        .collect();
+    tmpl.driver_config = Some(json_to_struct(&serde_json::json!({ "mounts": mounts })));
+    let mut env: BTreeMap<String, String> = rc.application.environment.clone();
+    env.extend(tmpl.environment.clone());
+    tmpl.environment = env.into_iter().collect();
+    app
+}
+
 pub struct RobotDriver {
     pub cfg: DriverConfig,
     backend: Arc<dyn Backend>,
+    app: Option<AppDriver>,
     records: Mutex<HashMap<String, Record>>,
     /// Last published Ready condition per sandbox (to emit only changes).
     published: Mutex<HashMap<String, (String, String)>>,
@@ -279,9 +398,14 @@ impl RobotDriver {
                 }
             }
         }
+        let app = cfg
+            .application_driver
+            .as_ref()
+            .map(|a| AppDriver::new(a.socket.clone()));
         Ok(Arc::new(Self {
             cfg,
             backend,
+            app,
             records: Mutex::new(records),
             published: Mutex::new(HashMap::new()),
             events: tx,
@@ -302,6 +426,7 @@ impl RobotDriver {
         &self,
         sb: &DriverSandbox,
     ) -> Result<(RuntimeConfig, robot_runtime::Plan, String)> {
+        let delegated = self.app.is_some();
         let spec = sb.spec.as_ref().ok_or_else(|| anyhow!("missing spec"))?;
         let tmpl = spec.template.clone().unwrap_or_default();
         let caller: CallerConfig = match &tmpl.driver_config {
@@ -358,8 +483,8 @@ impl RobotDriver {
         );
         let mut app_env: BTreeMap<String, String> = tmpl.environment.clone().into_iter().collect();
         app_env.extend(spec.environment.clone());
-        // Never forward the gateway token into the untrusted application: no supervisor
-        // runs there, so it has no use for it.
+        // Never forward the gateway token into a container this driver starts. (When the
+        // application is delegated, the docker driver gives it to the supervisor only.)
         app_env.retain(|k, _| !k.starts_with("OPENSHELL_SANDBOX_TOKEN"));
 
         let dir = self.cfg.state_dir.join(sanitize(&sb.id));
@@ -371,6 +496,7 @@ impl RobotDriver {
                 state_dir: dir,
                 labels,
                 app_env,
+                external_application: delegated,
             },
         )?;
         Ok((rc, plan, robot))
@@ -456,7 +582,57 @@ impl RobotDriver {
             .ok()
             .and_then(|x| x.ok())
             .unwrap_or_default();
-        Self::to_proto(r, Self::conditions(r, &states))
+        let cond = Self::conditions(r, &states);
+        if !(r.delegated && r.lifecycle == Lifecycle::Running && cond.0 == "True") {
+            return Self::to_proto(r, cond);
+        }
+        // Trusted side healthy: the Application Sandbox's state (docker driver, with
+        // the supervisor) decides.
+        match self.app_get(&r.id).await {
+            Ok(Some(mut sb)) => {
+                sb.name = r.name.clone();
+                sb.namespace = r.namespace.clone();
+                sb.workspace = r.workspace.clone();
+                sb
+            }
+            Ok(None) => Self::to_proto(
+                r,
+                (
+                    "False".into(),
+                    "DependenciesNotReady".into(),
+                    "application sandbox not created yet".into(),
+                ),
+            ),
+            Err(e) => Self::to_proto(
+                r,
+                (
+                    "False".into(),
+                    "DependenciesNotReady".into(),
+                    format!("application driver: {}", e.message()),
+                ),
+            ),
+        }
+    }
+
+    async fn app_get(&self, id: &str) -> Result<Option<DriverSandbox>, Status> {
+        let Some(app) = &self.app else {
+            return Ok(None);
+        };
+        let mut c = app.client().await?;
+        match c
+            .get_sandbox(GetSandboxRequest {
+                sandbox_id: id.to_string(),
+                ..Default::default()
+            })
+            .await
+        {
+            Ok(r) => Ok(r.into_inner().sandbox),
+            Err(s) if s.code() == tonic::Code::NotFound => Ok(None),
+            Err(s) => {
+                app.reset().await;
+                Err(s)
+            }
+        }
     }
 
     async fn publish(self: &Arc<Self>, r: &Record) {
@@ -508,9 +684,10 @@ impl RobotDriver {
             default_image: String::new(),
             gateway_manages_lifecycle: false,
             supports_sandbox_authentication: false,
-            // Readiness = safety controller active + bridge + application running. There
-            // is no OpenShell supervisor inside the robot sandbox (see docs).
-            driver_reports_runtime_readiness: true,
+            // Without delegation: readiness = safety controller active + bridge +
+            // application running (no supervisor). With delegation the gateway also waits
+            // for the supervisor session and its configuration report.
+            driver_reports_runtime_readiness: self.app.is_none(),
             resource_capabilities: Some(ResourceCapabilities {
                 cpu: Some(CpuResourceCapabilities {
                     limit_supported: true,
@@ -554,11 +731,19 @@ impl ComputeDriver for Arc<RobotDriver> {
 
     async fn authenticate_sandbox(
         &self,
-        _r: Request<AuthenticateSandboxRequest>,
+        r: Request<AuthenticateSandboxRequest>,
     ) -> Result<Response<AuthenticateSandboxResponse>, Status> {
-        Err(Status::unimplemented(
-            "sandbox authentication is not supported",
-        ))
+        match &self.app {
+            Some(app) => {
+                app.client()
+                    .await?
+                    .authenticate_sandbox(r.into_inner())
+                    .await
+            }
+            None => Err(Status::unimplemented(
+                "sandbox authentication is not supported",
+            )),
+        }
     }
 
     async fn validate_sandbox_create(
@@ -569,8 +754,18 @@ impl ComputeDriver for Arc<RobotDriver> {
             .into_inner()
             .sandbox
             .ok_or_else(|| Status::invalid_argument("missing sandbox"))?;
-        self.plan_for(&sb)
+        let (rc, plan, _) = self
+            .plan_for(&sb)
             .map_err(|e| Status::invalid_argument(format!("{e:#}")))?;
+        if let Some(app) = &self.app {
+            let app_sb = app_sandbox(&sb, &rc, &plan.state_dir);
+            app.client()
+                .await?
+                .validate_sandbox_create(ValidateSandboxCreateRequest {
+                    sandbox: Some(app_sb),
+                })
+                .await?;
+        }
         Ok(Response::new(ValidateSandboxCreateResponse {}))
     }
 
@@ -622,10 +817,19 @@ impl ComputeDriver for Arc<RobotDriver> {
             robot,
             project: plan.project.clone(),
             state_dir: plan.state_dir.clone(),
-            expected: robot_runtime::expected_services(&rc),
+            expected: if self.app.is_some() {
+                robot_runtime::trusted_services(&rc)
+            } else {
+                robot_runtime::expected_services(&rc)
+            },
             lifecycle: Lifecycle::Provisioning,
             message: "starting ROS 2 sandbox (control -> bridge -> application)".into(),
+            delegated: self.app.is_some(),
         };
+        let app_sb = self
+            .app
+            .as_ref()
+            .map(|_| app_sandbox(&sb, &rc, &plan.state_dir));
         RobotDriver::persist(&rec);
         self.records
             .lock()
@@ -638,11 +842,28 @@ impl ComputeDriver for Arc<RobotDriver> {
         tokio::spawn(async move {
             let backend = me.backend.clone();
             let res = tokio::task::spawn_blocking(move || backend.up(&plan, timeout)).await;
-            let (l, msg) = match res {
+            let (mut l, mut msg) = match res {
                 Ok(Ok(())) => (Lifecycle::Running, String::new()),
                 Ok(Err(e)) => (Lifecycle::Failed, format!("{e:#}")),
                 Err(e) => (Lifecycle::Failed, e.to_string()),
             };
+            // The trusted side (safety controller, bridge, link) is up: only now create
+            // the Application Sandbox through the docker driver.
+            if let (Lifecycle::Running, Some(app), Some(app_sb)) = (l, me.app.as_ref(), app_sb) {
+                let res = match app.client().await {
+                    Ok(mut c) => c
+                        .create_sandbox(CreateSandboxRequest {
+                            sandbox: Some(app_sb),
+                        })
+                        .await
+                        .map(|_| ()),
+                    Err(e) => Err(e),
+                };
+                if let Err(e) = res {
+                    l = Lifecycle::Failed;
+                    msg = format!("application sandbox: {}", e.message());
+                }
+            }
             if let Some(r) = me.set_lifecycle(&rec.id, l, &msg).await {
                 me.publish(&r).await;
             }
@@ -664,6 +885,15 @@ impl ComputeDriver for Arc<RobotDriver> {
             .get(&id)
             .cloned()
             .ok_or_else(|| Status::not_found(id.clone()))?;
+        if let (true, Some(app)) = (rec.delegated, &self.app) {
+            app.client()
+                .await?
+                .stop_sandbox(StopSandboxRequest {
+                    sandbox_id: id.clone(),
+                    ..Default::default()
+                })
+                .await?;
+        }
         let backend = self.backend.clone();
         let (p, f) = (rec.project.clone(), rec.compose_file());
         tokio::task::spawn_blocking(move || backend.stop(&p, &f))
@@ -698,6 +928,15 @@ impl ComputeDriver for Arc<RobotDriver> {
             .await
             .map_err(|e| Status::internal(e.to_string()))?
             .map_err(st)?;
+        if let (true, Some(app)) = (rec.delegated, &self.app) {
+            app.client()
+                .await?
+                .start_sandbox(StartSandboxRequest {
+                    sandbox_id: id.clone(),
+                    ..Default::default()
+                })
+                .await?;
+        }
         if let Some(r) = self.set_lifecycle(&id, Lifecycle::Running, "").await {
             self.publish(&r).await;
         }
@@ -724,6 +963,22 @@ impl ComputeDriver for Arc<RobotDriver> {
         let Some(rec) = rec else {
             return Ok(Response::new(DeleteSandboxResponse { deleted: false }));
         };
+        // Application first, then the trusted side (which performs the safe stop).
+        if let (true, Some(app)) = (rec.delegated, &self.app) {
+            let res = app
+                .client()
+                .await?
+                .delete_sandbox(DeleteSandboxRequest {
+                    sandbox_id: id.clone(),
+                    ..Default::default()
+                })
+                .await;
+            if let Err(e) = res {
+                if e.code() != tonic::Code::NotFound {
+                    return Err(e);
+                }
+            }
+        }
         let backend = self.backend.clone();
         let (p, f) = (rec.project.clone(), rec.compose_file());
         tokio::task::spawn_blocking(move || backend.down(&p, &f))
@@ -848,6 +1103,7 @@ mod tests {
             robots: BTreeMap::new(),
             default_robot: "x".into(),
             up_timeout_s: 1,
+            application_driver: None,
         };
         // Exactly serde_json::to_string(&DriverAdmissionConfig::default()) of the gateway.
         assert_eq!(

@@ -8,3 +8,9 @@ default_robot: openarm
 #   openshell sandbox create --driver-config-json '{"robot":{"robot":"openarm"}}' ...
 robots:
   openarm: /etc/openshell-robot/robots/openarm/runtime.yaml
+# Optional: create the Application Sandbox with OpenShell's own docker compute driver, so
+# that the application runs under the OpenShell sandbox runtime (Landlock, seccomp,
+# network policy) with an OpenShell supervisor: gateway configuration admission (phase
+# Ready), exec / ssh and policy delivery then work. See docker-driver.example.toml.
+# application_driver:
+#   socket: /run/openshell/robot-app.sock

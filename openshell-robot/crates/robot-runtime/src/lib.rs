@@ -44,6 +44,9 @@ pub struct RenderOptions {
     pub labels: BTreeMap<String, String>,
     /// Extra environment for the application container.
     pub app_env: BTreeMap<String, String>,
+    /// The Application Sandbox is created by someone else (e.g. OpenShell's docker
+    /// compute driver with the OpenShell supervisor): render only the trusted services.
+    pub external_application: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -138,6 +141,34 @@ fn env_map(pairs: impl IntoIterator<Item = (String, String)>) -> Value {
         m.insert(v(k), v(val));
     }
     Value::Mapping(m)
+}
+
+/// Command of the application container: the configured one, or run the generated
+/// application dataflow.
+pub fn app_command(cfg: &RuntimeConfig) -> Vec<String> {
+    if cfg.application.command.is_empty() {
+        dora_run(paths::APP_DATAFLOW)
+    } else {
+        cfg.application.command.clone()
+    }
+}
+
+/// Read-only files and the link directory the application needs, as
+/// (host path, container path, writable). The host paths are in the plan's state dir.
+pub fn app_mounts(state_dir: &Path) -> Vec<(PathBuf, &'static str, bool)> {
+    vec![
+        (
+            state_dir.join("app_dataflow.yaml"),
+            paths::APP_DATAFLOW,
+            false,
+        ),
+        (
+            state_dir.join("link_policy.json"),
+            paths::LINK_POLICY,
+            false,
+        ),
+        (state_dir.join("link"), paths::LINK_DIR, true),
+    ]
 }
 
 /// Shell snippet: copy the read-only dataflow to /tmp (Dora writes its logs next to the
@@ -313,11 +344,7 @@ pub fn render(cfg: &RuntimeConfig, opts: &RenderOptions) -> Result<Plan> {
     let a = &cfg.application;
     let mut app = Mapping::new();
     put(&mut app, "image", v(a.image.as_str()));
-    let cmd = if a.command.is_empty() {
-        dora_run(paths::APP_DATAFLOW)
-    } else {
-        a.command.clone()
-    };
+    let cmd = app_command(cfg);
     put(&mut app, "command", seq(cmd));
     let mut env: BTreeMap<String, String> = a.environment.clone();
     env.extend(opts.app_env.clone());
@@ -374,7 +401,9 @@ pub fn render(cfg: &RuntimeConfig, opts: &RenderOptions) -> Result<Plan> {
     );
     put(&mut app, "stop_grace_period", v("5s"));
     put(&mut app, "labels", labels(opts, &project, "application"));
-    services.insert(v("application"), Value::Mapping(app));
+    if !opts.external_application {
+        services.insert(v("application"), Value::Mapping(app));
+    }
 
     // ---------------------------------------------------------------- top level
     let mut networks = Mapping::new();
@@ -563,10 +592,56 @@ pub fn is_ready(states: &[ServiceState], expected: &[&str]) -> bool {
 }
 
 pub fn expected_services(cfg: &RuntimeConfig) -> Vec<String> {
-    let mut s = vec!["robot-control".to_string(), "robot-bridge".to_string()];
-    s.extend((0..cfg.robotics.launch.len()).map(|i| format!("robot-nodes-{i}")));
+    let mut s = trusted_services(cfg);
     s.push("application".into());
     s
+}
+
+/// Services of the ROS 2 Sandbox (trusted side) only.
+pub fn trusted_services(cfg: &RuntimeConfig) -> Vec<String> {
+    let mut s = vec!["robot-control".to_string(), "robot-bridge".to_string()];
+    s.extend((0..cfg.robotics.launch.len()).map(|i| format!("robot-nodes-{i}")));
+    s
+}
+
+#[cfg(test)]
+mod external_app_tests {
+    use super::*;
+
+    #[test]
+    fn external_application_renders_only_the_trusted_side() {
+        let cfg = RuntimeConfig::from_yaml(include_str!(
+            "../../../../examples/openarm/openshell_openarm_example/config/runtime.yaml"
+        ))
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let plan = render(
+            &cfg,
+            &RenderOptions {
+                state_dir: dir.path().into(),
+                external_application: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let compose = &plan
+            .files
+            .iter()
+            .find(|(n, _)| n == "compose.yaml")
+            .unwrap()
+            .1;
+        let c: Value = serde_yaml::from_str(compose).unwrap();
+        assert!(c["services"].get("application").is_none());
+        assert!(c["services"].get("robot-control").is_some());
+        assert!(c["services"].get("robot-bridge").is_some());
+        let m = app_mounts(dir.path());
+        assert_eq!(m[2].1, "/run/rsb-link");
+        assert!(m[2].2 && !m[0].2);
+        assert_eq!(
+            trusted_services(&cfg),
+            vec!["robot-control", "robot-bridge"]
+        );
+    }
 }
 
 #[cfg(test)]

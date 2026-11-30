@@ -9,7 +9,7 @@ use hyper_util::rt::TokioIo;
 use robot_compute_driver::driver::pb::compute::compute_driver_client::ComputeDriverClient;
 use robot_compute_driver::driver::pb::compute::compute_driver_server::ComputeDriverServer;
 use robot_compute_driver::driver::pb::compute::*;
-use robot_compute_driver::driver::{Backend, DriverConfig, RobotDriver};
+use robot_compute_driver::driver::{AppDriverConfig, Backend, DriverConfig, RobotDriver};
 use robot_runtime::ServiceState;
 use tokio::net::{UnixListener, UnixStream};
 use tokio_stream::wrappers::UnixListenerStream;
@@ -71,12 +71,21 @@ fn example() -> PathBuf {
 }
 
 async fn start(dir: &Path, allow: bool) -> (ComputeDriverClient<Channel>, Arc<Fake>, PathBuf) {
+    start_with(dir, allow, None).await
+}
+
+async fn start_with(
+    dir: &Path,
+    allow: bool,
+    app_socket: Option<PathBuf>,
+) -> (ComputeDriverClient<Channel>, Arc<Fake>, PathBuf) {
     let cfg = DriverConfig {
         state_dir: dir.join("state"),
         allow_driver_config: allow,
         robots: [("openarm".to_string(), example())].into_iter().collect(),
         default_robot: "openarm".into(),
         up_timeout_s: 10,
+        application_driver: app_socket.map(|socket| AppDriverConfig { socket }),
     };
     let fake = Arc::new(Fake::default());
     let driver = RobotDriver::new(cfg, fake.clone()).unwrap();
@@ -354,4 +363,306 @@ async fn unimplemented_optional_rpcs() {
         })
         .await;
     assert_eq!(r.unwrap_err().code(), tonic::Code::Unimplemented);
+}
+
+// ------------------------------------------------------------------ application delegation
+
+/// Stand-in for OpenShell's docker compute driver: records what it is asked to do.
+#[derive(Default, Clone)]
+struct FakeAppDriver {
+    created: Arc<Mutex<Vec<DriverSandbox>>>,
+    calls: Arc<Mutex<Vec<String>>>,
+    backend_calls: Arc<Mutex<Option<Arc<Fake>>>>,
+}
+
+type Stream = std::pin::Pin<
+    Box<dyn tokio_stream::Stream<Item = Result<WatchSandboxesEvent, tonic::Status>> + Send>,
+>;
+
+#[tonic::async_trait]
+impl compute_driver_server::ComputeDriver for FakeAppDriver {
+    async fn get_capabilities(
+        &self,
+        _r: tonic::Request<GetCapabilitiesRequest>,
+    ) -> Result<tonic::Response<GetCapabilitiesResponse>, tonic::Status> {
+        Ok(tonic::Response::new(Default::default()))
+    }
+    async fn authenticate_sandbox(
+        &self,
+        _r: tonic::Request<AuthenticateSandboxRequest>,
+    ) -> Result<tonic::Response<AuthenticateSandboxResponse>, tonic::Status> {
+        Err(tonic::Status::unimplemented("x"))
+    }
+    async fn validate_sandbox_create(
+        &self,
+        _r: tonic::Request<ValidateSandboxCreateRequest>,
+    ) -> Result<tonic::Response<ValidateSandboxCreateResponse>, tonic::Status> {
+        self.calls.lock().unwrap().push("validate".into());
+        Ok(tonic::Response::new(ValidateSandboxCreateResponse {}))
+    }
+    async fn get_sandbox(
+        &self,
+        r: tonic::Request<GetSandboxRequest>,
+    ) -> Result<tonic::Response<GetSandboxResponse>, tonic::Status> {
+        let id = r.into_inner().sandbox_id;
+        let created = self.created.lock().unwrap().iter().any(|s| s.id == id);
+        if !created {
+            return Err(tonic::Status::not_found(id));
+        }
+        Ok(tonic::Response::new(GetSandboxResponse {
+            sandbox: Some(DriverSandbox {
+                id,
+                status: Some(DriverSandboxStatus {
+                    instance_id: "docker-app".into(),
+                    conditions: vec![DriverCondition {
+                        r#type: "Ready".into(),
+                        status: "True".into(),
+                        reason: "DependenciesReady".into(),
+                        message: "app container running".into(),
+                        transition_time: None,
+                    }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        }))
+    }
+    async fn list_sandboxes(
+        &self,
+        _r: tonic::Request<ListSandboxesRequest>,
+    ) -> Result<tonic::Response<ListSandboxesResponse>, tonic::Status> {
+        Ok(tonic::Response::new(Default::default()))
+    }
+    async fn create_sandbox(
+        &self,
+        r: tonic::Request<CreateSandboxRequest>,
+    ) -> Result<tonic::Response<CreateSandboxResponse>, tonic::Status> {
+        // Record what the trusted side had done when the application was created.
+        let trusted = self
+            .backend_calls
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|f| f.calls.lock().unwrap().clone())
+            .unwrap_or_default();
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("create after {trusted:?}"));
+        self.created
+            .lock()
+            .unwrap()
+            .push(r.into_inner().sandbox.unwrap());
+        Ok(tonic::Response::new(Default::default()))
+    }
+    async fn stop_sandbox(
+        &self,
+        _r: tonic::Request<StopSandboxRequest>,
+    ) -> Result<tonic::Response<StopSandboxResponse>, tonic::Status> {
+        self.calls.lock().unwrap().push("stop".into());
+        Ok(tonic::Response::new(StopSandboxResponse {}))
+    }
+    async fn start_sandbox(
+        &self,
+        _r: tonic::Request<StartSandboxRequest>,
+    ) -> Result<tonic::Response<StartSandboxResponse>, tonic::Status> {
+        self.calls.lock().unwrap().push("start".into());
+        Ok(tonic::Response::new(Default::default()))
+    }
+    async fn suspend_sandbox(
+        &self,
+        _r: tonic::Request<SuspendSandboxRequest>,
+    ) -> Result<tonic::Response<SuspendSandboxResponse>, tonic::Status> {
+        Err(tonic::Status::unimplemented("x"))
+    }
+    async fn delete_sandbox(
+        &self,
+        r: tonic::Request<DeleteSandboxRequest>,
+    ) -> Result<tonic::Response<DeleteSandboxResponse>, tonic::Status> {
+        let id = r.into_inner().sandbox_id;
+        let trusted = self
+            .backend_calls
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|f| f.calls.lock().unwrap().clone())
+            .unwrap_or_default();
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("delete before {trusted:?}"));
+        self.created.lock().unwrap().retain(|s| s.id != id);
+        Ok(tonic::Response::new(DeleteSandboxResponse {
+            deleted: true,
+        }))
+    }
+    type WatchSandboxesStream = Stream;
+    async fn watch_sandboxes(
+        &self,
+        _r: tonic::Request<WatchSandboxesRequest>,
+    ) -> Result<tonic::Response<Stream>, tonic::Status> {
+        Err(tonic::Status::unimplemented("x"))
+    }
+    async fn ensure_workspace(
+        &self,
+        _r: tonic::Request<EnsureWorkspaceRequest>,
+    ) -> Result<tonic::Response<EnsureWorkspaceResponse>, tonic::Status> {
+        Err(tonic::Status::unimplemented("x"))
+    }
+    async fn delete_workspace(
+        &self,
+        _r: tonic::Request<DeleteWorkspaceRequest>,
+    ) -> Result<tonic::Response<DeleteWorkspaceResponse>, tonic::Status> {
+        Err(tonic::Status::unimplemented("x"))
+    }
+}
+
+fn mounts(sb: &DriverSandbox) -> Vec<(String, String, bool)> {
+    use prost_types::value::Kind;
+    let dc = sb
+        .spec
+        .as_ref()
+        .unwrap()
+        .template
+        .as_ref()
+        .unwrap()
+        .driver_config
+        .as_ref()
+        .unwrap();
+    let Some(Kind::ListValue(list)) = &dc.fields["mounts"].kind else {
+        panic!("mounts missing")
+    };
+    list.values
+        .iter()
+        .map(|v| {
+            let Some(Kind::StructValue(m)) = &v.kind else {
+                panic!()
+            };
+            let s = |k: &str| match &m.fields[k].kind {
+                Some(Kind::StringValue(x)) => x.clone(),
+                _ => panic!(),
+            };
+            let ro = matches!(m.fields["read_only"].kind, Some(Kind::BoolValue(true)));
+            (s("source"), s("target"), !ro)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn application_is_delegated_to_the_docker_driver() {
+    let dir = tempfile::tempdir().unwrap();
+    let app_sock = dir.path().join("docker.sock");
+    let fake_app = FakeAppDriver::default();
+    let listener = UnixListener::bind(&app_sock).unwrap();
+    tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_service(compute_driver_server::ComputeDriverServer::new(
+                fake_app.clone(),
+            ))
+            .serve_with_incoming(UnixListenerStream::new(listener)),
+    );
+    let (mut c, fake, state) = start_with(dir.path(), true, Some(app_sock)).await;
+    *fake_app.backend_calls.lock().unwrap() = Some(fake.clone());
+
+    // The gateway must also wait for the supervisor session and its configuration report.
+    let caps = c
+        .get_capabilities(GetCapabilitiesRequest::default())
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(!caps.driver_reports_runtime_readiness);
+
+    let sb = sandbox("d1", "", Some(robot_cfg(&[("robot", "openarm")])));
+    c.validate_sandbox_create(ValidateSandboxCreateRequest {
+        sandbox: Some(sb.clone()),
+    })
+    .await
+    .unwrap();
+    c.create_sandbox(CreateSandboxRequest {
+        sandbox: Some(sb.clone()),
+    })
+    .await
+    .unwrap();
+    let mut ready = None;
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let got = c
+            .get_sandbox(GetSandboxRequest {
+                sandbox_id: "d1".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner()
+            .sandbox
+            .unwrap();
+        let cond = got.status.as_ref().unwrap().conditions[0].clone();
+        if cond.status == "True" {
+            ready = Some(got);
+            break;
+        }
+    }
+    // Status comes from the application driver once the trusted side is healthy.
+    let ready = ready.expect("delegated sandbox never became Ready");
+    assert_eq!(ready.status.as_ref().unwrap().instance_id, "docker-app");
+    assert_eq!(ready.name, "name-d1");
+
+    let calls = fake_app.calls.lock().unwrap().clone();
+    assert_eq!(calls[0], "validate");
+    // The application is created only after the trusted side is up.
+    assert!(
+        calls[1].starts_with("create after [\"up osr-d1\"]"),
+        "{calls:?}"
+    );
+
+    let created = fake_app.created.lock().unwrap()[0].clone();
+    let spec = created.spec.as_ref().unwrap();
+    let tmpl = spec.template.as_ref().unwrap();
+    // Registered application image and dataflow command; the gateway's launch inputs
+    // (token, environment) are passed through for the supervisor.
+    assert_eq!(
+        tmpl.image,
+        "ghcr.io/hakuturu583/robot-sandbox/openarm-application:latest"
+    );
+    assert!(spec.command.join(" ").contains("dora run"));
+    assert_eq!(spec.sandbox_token, "secret");
+    assert_eq!(
+        tmpl.environment.get("RSB_SCENARIO").map(String::as_str),
+        Some("demo")
+    );
+    let m = mounts(&created);
+    let dir_d1 = state.join("osr-d1".trim_start_matches("osr-"));
+    assert!(m.contains(&(
+        dir_d1.join("link").display().to_string(),
+        "/run/rsb-link".into(),
+        true
+    )));
+    assert!(
+        m.iter().filter(|x| x.2).count() == 1,
+        "only the link directory is writable"
+    );
+    // Compose for the trusted side has no application service.
+    let compose = std::fs::read_to_string(dir_d1.join("compose.yaml")).unwrap();
+    assert!(!compose.contains("application:"));
+
+    c.delete_sandbox(DeleteSandboxRequest {
+        sandbox_id: "d1".into(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let calls = fake_app.calls.lock().unwrap().clone();
+    // Application first, then the trusted side (safe stop by the control process).
+    assert!(
+        calls
+            .last()
+            .unwrap()
+            .starts_with("delete before [\"up osr-d1\"]"),
+        "{calls:?}"
+    );
+    assert!(fake
+        .calls
+        .lock()
+        .unwrap()
+        .contains(&"down osr-d1".to_string()));
 }

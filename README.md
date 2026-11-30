@@ -71,7 +71,7 @@ MuJoCo シミュレーションでのピック&プレース (`config/runtime_sim
 | OpenArm mock example (bringup / limits / watchdog) | ✅ |
 | Dora E2E (Definition of Done の経路) + agent crash / link loss | ✅ container tests |
 | Isolation (DDS, devices, docker.sock, IPC, 非公開 id, rate/size) | ✅ |
-| OpenShell external compute driver | ✅ 実 gateway と交渉・create・delete / ⚠ gateway phase は Ready で安定しない (Supervisor 非搭載) |
+| OpenShell external compute driver | ✅ 実 gateway で create → **phase Ready** (OpenShell Supervisor + sandbox runtime、docker ドライバに app を委譲) → exec → delete |
 | RViz デモ動画 (両腕, 要求 vs 実際) | ✅ `tools/rviz/record_rviz.py` |
 | Claude Agent SDK で制御する Dora ノードのサンプル | ✅ `dora/claude_agent.py` (モック API で結合試験、実モデルでは未実行) |
 | MuJoCo シミュレーションでのピック&プレース (両腕, 物体あり, 非常停止デモ) | ✅ `runtime_sim.yaml` (スクリプト) / `runtime_claude_sim.yaml` (Claude, モック API で結合試験) |

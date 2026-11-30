@@ -1,0 +1,30 @@
+# OpenShell sandbox policy of the robot Application Sandbox images.
+#
+# Shipped in the images at /etc/openshell/policy.yaml: the OpenShell supervisor uses it
+# when the gateway was given no policy (`openshell sandbox create --policy` overrides it).
+# Applies when the application runs under the OpenShell sandbox runtime (robot driver
+# with `application_driver`, see docs/architecture.md). Filesystem access only; no
+# network access (the robot is reached only through the Dora link Unix socket). Use an
+# OpenShell provider for LLM APIs (openshell/claude-code-robot.yaml).
+version: 1
+filesystem_policy:
+  include_workdir: true
+  read_only:
+    - /bin
+    - /usr
+    - /lib
+    - /lib64
+    - /proc
+    - /dev/urandom
+    - /etc
+    - /var/log
+    - /opt/conda          # Python, Dora, the application's dependencies
+    - /opt/rsb            # the application and the OpenArm MJCF
+  read_write:
+    - /tmp
+    - /dev/null
+    - /dev/shm            # Dora shared memory
+    - /run/rsb-link       # Dora link to the ROS 2 Sandbox (Unix socket)
+    - /home/agent
+landlock:
+  compatibility: best_effort
