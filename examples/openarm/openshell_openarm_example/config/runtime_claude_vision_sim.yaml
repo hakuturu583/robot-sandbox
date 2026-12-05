@@ -1,0 +1,125 @@
+# OpenShell Robot Runtime configuration: Claude does pick-and-place in the MuJoCo simulation
+# from CAMERA IMAGES (format: openshell-robot v1).
+#
+# Like runtime_claude_sim.yaml, but the object ground truth (/sim/object_states) is NOT
+# bridged: the application gets the robot's head camera (camera_head_left of the official
+# OpenArm v2.0 model, rendered by mujoco_ros2_control's CameraPlugin) and Claude has to find
+# the cubes in the images (dora/claude_vision_pick_place.py).
+#
+# The simulator renders the cameras with EGL, so the trusted control process gets the GPU
+# (robotics.control.gpu; needs the NVIDIA Container Toolkit and a host driver whose GL/EGL
+# libraries match the kernel module).
+#
+#   export ANTHROPIC_API_KEY=...      # passed through to the app container, never written
+#   openshell-robot up examples/openarm/openshell_openarm_example/config/runtime_claude_vision_sim.yaml
+#   docker logs -f rsb-openarm-claude-vision-sim-application-1
+#
+# Safety algorithm settings are in config/controllers.yaml (+ controllers_sim.yaml).
+version: 1
+name: openarm-claude-vision-sim
+profile: development
+
+application:
+  image: ghcr.io/hakuturu583/robot-sandbox/openarm-application-claude-sim:latest
+  node: /opt/rsb/app/claude_vision_pick_place.py
+  runtime: openshell
+  gpu: false
+  hardware_access: false
+  ros2_access: false
+  network: egress          # Claude API (restrict egress with OpenShell policy in production)
+  secret_env: [ANTHROPIC_API_KEY]
+  environment:
+    RSB_CLAUDE_MODEL: claude-fable-5-2
+    RSB_CLAUDE_EFFORT: high
+    RSB_TASK: >-
+      Put the red cube on the red goal with the right arm and the blue cube on the blue
+      goal with the left arm. Check the final positions with the camera.
+  resources:
+    cpus: 2.0
+    memory: 2g
+    pids_limit: 512
+
+robotics:
+  image: ghcr.io/hakuturu583/robot-sandbox/openarm-robotics:jazzy
+  ros2:
+    domain_id: 0
+    external_dds: false
+    use_sim_time: true     # the simulator publishes /clock (the command adapter follows it)
+  control:                 # trusted control process (controller_manager + safety + hardware)
+    launch:
+      package: openshell_openarm_example
+      file: sim.launch.py
+    required_controllers: [safety_controller, left_arm_controller, right_arm_controller,
+                           left_gripper_controller, right_gripper_controller]
+    devices: []            # real hardware only, e.g. CAN adapters: given ONLY to this process
+    gpu: true              # EGL rendering of the simulated cameras (CameraPlugin)
+    stop_grace_period_s: 10
+  launch: []               # additional ROS 2 nodes (perception, planning, ...)
+  agnocast:
+    enabled: false         # requires the agnocast kernel module on the host
+    ipc_namespace: private
+  realtime:
+    enabled: false
+  resources:
+    cpus: 3.0              # MuJoCo physics at 1 kHz + controllers at 100 Hz
+    memory: 3g
+
+transport:
+  type: dora
+  link:
+    max_frame_bytes: 4194304
+  observations:
+    joint_states:
+      topic: /joint_states
+      type: sensor_msgs/msg/JointState
+      max_rate_hz: 50
+    head_camera:             # robot head camera (RGB 1280x720); NO object ground truth
+      topic: /mujoco_camera_plugin/camera_head_left/color
+      type: sensor_msgs/msg/Image
+      max_rate_hz: 2
+    safety_status:           # structured execution feedback (safety_msgs/SafetyStatus)
+      topic: /safety_controller/safety_status
+      type: safety_msgs/msg/SafetyStatus
+  commands:
+    left_arm_trajectory:
+      topic: /left_arm_controller/joint_trajectory
+      type: trajectory_msgs/msg/JointTrajectory
+      max_rate_hz: 100
+      max_bytes: 65536
+      joints: [openarm_left_joint1, openarm_left_joint2, openarm_left_joint3, openarm_left_joint4,
+               openarm_left_joint5, openarm_left_joint6, openarm_left_joint7]
+    right_arm_trajectory:
+      topic: /right_arm_controller/joint_trajectory
+      type: trajectory_msgs/msg/JointTrajectory
+      max_rate_hz: 100
+      max_bytes: 65536
+      joints: [openarm_right_joint1, openarm_right_joint2, openarm_right_joint3, openarm_right_joint4,
+               openarm_right_joint5, openarm_right_joint6, openarm_right_joint7]
+    left_gripper_trajectory:
+      topic: /left_gripper_controller/joint_trajectory
+      type: trajectory_msgs/msg/JointTrajectory
+      max_rate_hz: 100
+      max_bytes: 16384
+      joints: [openarm_left_finger_joint1]
+    right_gripper_trajectory:
+      topic: /right_gripper_controller/joint_trajectory
+      type: trajectory_msgs/msg/JointTrajectory
+      max_rate_hz: 100
+      max_bytes: 16384
+      joints: [openarm_right_finger_joint1]
+
+  feedback:
+    command_ack: true        # per-message admission result -> observation `command_ack`
+
+safety:
+  required: true
+  controller: safety_controller
+  hardware_access: trusted_only
+
+profiles:
+  development:
+    dynamic_nodes: true
+    external_ros2: optional
+  production:
+    dynamic_nodes: false
+    external_ros2: false

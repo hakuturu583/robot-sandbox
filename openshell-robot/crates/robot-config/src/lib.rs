@@ -172,6 +172,10 @@ pub struct Control {
     /// Physical devices given ONLY to the trusted control process (e.g. /dev/ttyACM0).
     #[serde(default)]
     pub devices: Vec<String>,
+    /// NVIDIA GPU for the trusted control process (all GPUs, incl. graphics / EGL), e.g.
+    /// a simulator rendering its cameras headless. Not needed for real hardware.
+    #[serde(default)]
+    pub gpu: bool,
     #[serde(default)]
     pub resources: Resources,
     /// Grace period for the safe stop on shutdown.

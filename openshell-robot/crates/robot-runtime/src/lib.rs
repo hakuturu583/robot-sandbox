@@ -90,6 +90,24 @@ fn launch_cmd(l: &LaunchFile) -> Vec<String> {
     c
 }
 
+/// Compose device reservation: all NVIDIA GPUs.
+fn gpu_deploy() -> Value {
+    map(vec![(
+        "resources",
+        map(vec![(
+            "reservations",
+            map(vec![(
+                "devices",
+                Value::Sequence(vec![map(vec![
+                    ("driver", v("nvidia")),
+                    ("count", v("all")),
+                    ("capabilities", seq(["gpu"])),
+                ])]),
+            )]),
+        )]),
+    )])
+}
+
 fn apply_resources(m: &mut Mapping, r: &Resources) {
     if let Some(c) = r.cpus {
         put(m, "cpus", v(c));
@@ -183,14 +201,15 @@ pub fn render(cfg: &RuntimeConfig, opts: &RenderOptions) -> Result<Plan> {
     let mut ctl = Mapping::new();
     put(&mut ctl, "image", v(r.image.as_str()));
     put(&mut ctl, "command", seq(launch_cmd(&r.control.launch)));
-    put(
-        &mut ctl,
-        "environment",
-        ros_env(vec![(
-            "RSB_REQUIRED_CONTROLLERS".into(),
-            r.control.required_controllers.join(","),
-        )]),
-    );
+    let mut ctl_env = vec![(
+        "RSB_REQUIRED_CONTROLLERS".to_string(),
+        r.control.required_controllers.join(","),
+    )];
+    if r.control.gpu {
+        // graphics: EGL for headless rendering (e.g. simulated cameras)
+        ctl_env.push(("NVIDIA_DRIVER_CAPABILITIES".into(), "all".into()));
+    }
+    put(&mut ctl, "environment", ros_env(ctl_env));
     if cfg.external_dds() {
         // Development only (validated): let host ROS 2 tools see the robot graph.
         put(&mut ctl, "network_mode", v("host"));
@@ -221,6 +240,9 @@ pub fn render(cfg: &RuntimeConfig, opts: &RenderOptions) -> Result<Plan> {
     }
     if !devices.is_empty() {
         put(&mut ctl, "devices", seq(devices));
+    }
+    if r.control.gpu {
+        put(&mut ctl, "deploy", gpu_deploy());
     }
     apply_resources(&mut ctl, &r.control.resources);
     put(
@@ -344,24 +366,7 @@ pub fn render(cfg: &RuntimeConfig, opts: &RenderOptions) -> Result<Plan> {
     vols.extend(a.volumes.iter().cloned());
     put(&mut app, "volumes", seq(vols));
     if a.gpu {
-        put(
-            &mut app,
-            "deploy",
-            map(vec![(
-                "resources",
-                map(vec![(
-                    "reservations",
-                    map(vec![(
-                        "devices",
-                        Value::Sequence(vec![map(vec![
-                            ("driver", v("nvidia")),
-                            ("count", v("all")),
-                            ("capabilities", seq(["gpu"])),
-                        ])]),
-                    )]),
-                )]),
-            )]),
-        );
+        put(&mut app, "deploy", gpu_deploy());
     }
     apply_resources(&mut app, &a.resources);
     put(
@@ -709,6 +714,33 @@ mod tests {
                 ["driver"],
             "nvidia"
         );
+        // application.gpu does not give the GPU to the trusted side
+        assert!(c["services"]["robot-control"]["deploy"].is_null());
+        assert!(c["services"]["robot-bridge"]["deploy"].is_null());
+    }
+
+    #[test]
+    fn gpu_for_control_process() {
+        let mut cfg = RuntimeConfig::from_yaml(EXAMPLE).unwrap();
+        cfg.robotics.control.gpu = true;
+        let plan = render(
+            &cfg,
+            &RenderOptions {
+                state_dir: "/tmp/x".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let c: serde_yaml::Value = serde_yaml::from_str(&plan.files[0].1).unwrap();
+        let ctl = &c["services"]["robot-control"];
+        assert_eq!(
+            ctl["deploy"]["resources"]["reservations"]["devices"][0]["driver"],
+            "nvidia"
+        );
+        assert_eq!(ctl["environment"]["NVIDIA_DRIVER_CAPABILITIES"], "all");
+        // only the control process: neither the bridge nor the application
+        assert!(c["services"]["robot-bridge"]["deploy"].is_null());
+        assert!(c["services"]["application"]["deploy"].is_null());
     }
 
     #[test]

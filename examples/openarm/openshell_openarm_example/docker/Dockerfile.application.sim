@@ -33,7 +33,9 @@ COPY --from=assets /openarm_mujoco /opt/rsb/openarm_mujoco
 COPY examples/openarm/openshell_openarm_example/dora/openarm_ik.py \
      examples/openarm/openshell_openarm_example/dora/sim_robot.py \
      examples/openarm/openshell_openarm_example/dora/pick_place_agent.py \
-     examples/openarm/openshell_openarm_example/dora/claude_pick_place.py /opt/rsb/app/
-RUN chmod 0755 /opt/rsb/app/pick_place_agent.py /opt/rsb/app/claude_pick_place.py
+     examples/openarm/openshell_openarm_example/dora/claude_pick_place.py \
+     examples/openarm/openshell_openarm_example/dora/claude_vision_pick_place.py /opt/rsb/app/
+RUN chmod 0755 /opt/rsb/app/pick_place_agent.py /opt/rsb/app/claude_pick_place.py \
+               /opt/rsb/app/claude_vision_pick_place.py
 ENV OPENARM_MUJOCO_DIR=/opt/rsb/openarm_mujoco PYTHONPATH=/opt/rsb/app
 USER agent
