@@ -154,6 +154,36 @@ Notes:
 * Tests: `test/test_pick_place.py`, `test/test_claude_pick_place.py` (scripted mock of the
   Messages API, no credentials). Video: `tools/sim_video/record_sim.py`.
 
+## 2d. Claude picks and places from camera images (no object ground truth)
+
+`runtime_claude_vision_sim.yaml` runs `dora/claude_vision_pick_place.py`. The object poses
+(`/sim/object_states`) are **not** bridged: the application gets the robot's head camera
+(`camera_head_left` of the official model, 1280x720 RGB, 2 Hz), rendered on the trusted
+side by mujoco_ros2_control's CameraPlugin. Claude's tools:
+
+| Tool | What Claude gets back |
+|---|---|
+| `get_camera_image` | the latest head camera image (PNG) |
+| `pixel_to_table(u, v, z=0.42)` | world point where the pixel's ray meets the plane z (camera pose and field of view from the robot model; no object information) |
+| `get_scene` | goal regions, grippers, safety state - no object positions |
+| `move_gripper_to`, `set_gripper`, `go_home` | as in 2c |
+
+```bash
+export ANTHROPIC_API_KEY=...
+openshell-robot/target/debug/openshell-robot up examples/openarm/openshell_openarm_example/config/runtime_claude_vision_sim.yaml
+docker logs -f rsb-openarm-claude-vision-sim-application-1
+```
+
+Notes:
+* The simulator renders the cameras with EGL, so the trusted control process gets the GPU
+  (`robotics.control.gpu: true`). Needs the NVIDIA Container Toolkit and a host driver whose
+  GL/EGL user-space libraries match the kernel module (otherwise the toolkit does not inject
+  `libEGL_nvidia` and the plugin logs `Failed to initialize EGL context`).
+* The head cameras sit inside the ZED housing mesh; the scene's `znear` (4 cm) keeps the
+  housing out of the images.
+* One run with Claude Fable 5.2 placed both cubes within 5 mm of the goal centres
+  (about 7 minutes, ~2 USD); it is more expensive than 2c because of the images.
+
 ## 3. Through OpenShell
 
 See [`../../../openshell-robot/README.md`](../../../openshell-robot/README.md) and

@@ -78,36 +78,39 @@ class SimRobot:
         for event in node:
             if stop.is_set() or event['type'] == 'STOP':
                 break
-            if event['type'] != 'INPUT':
-                continue
-            eid = event['id']
-            if eid == 'tick':
-                self._stream(node)
-                continue
-            msg = event['value'].to_pylist()[0]
-            if eid == 'joint_states':
-                ROBOT_CLOCK.observe_message(msg)
-                with self.lock:
-                    self.js_time = time.monotonic()
-                    self.positions.update(zip(msg['name'], msg['position']))
-                    self.velocities.update(zip(msg['name'], msg['velocity'] or []))
-                self.got_state.set()
-            elif eid == 'object_states':
-                with self.lock:
-                    for fj in msg['free_joints']:
-                        pose = fj['pose']['pose']
-                        self.objects_[fj['name']] = {
-                            'position': _xyz(pose['position']),
-                            'orientation': [pose['orientation'][k] for k in 'xyzw'],
-                        }
-                self.got_objects.set()
-            elif eid == 'safety_status':
-                with self.lock:
-                    self.safety = msg
-            elif eid == 'command_ack':
-                msg['t'] = time.monotonic()
-                with self.lock:
-                    self.acks.append(msg)
+            if event['type'] == 'INPUT':
+                self.on_input(node, event)
+
+    def on_input(self, node, event):
+        """One Dora input (subclasses add observations, e.g. camera images)."""
+        eid = event['id']
+        if eid == 'tick':
+            self._stream(node)
+            return
+        msg = event['value'].to_pylist()[0]
+        if eid == 'joint_states':
+            ROBOT_CLOCK.observe_message(msg)
+            with self.lock:
+                self.js_time = time.monotonic()
+                self.positions.update(zip(msg['name'], msg['position']))
+                self.velocities.update(zip(msg['name'], msg['velocity'] or []))
+            self.got_state.set()
+        elif eid == 'object_states':
+            with self.lock:
+                for fj in msg['free_joints']:
+                    pose = fj['pose']['pose']
+                    self.objects_[fj['name']] = {
+                        'position': _xyz(pose['position']),
+                        'orientation': [pose['orientation'][k] for k in 'xyzw'],
+                    }
+            self.got_objects.set()
+        elif eid == 'safety_status':
+            with self.lock:
+                self.safety = msg
+        elif eid == 'command_ack':
+            msg['t'] = time.monotonic()
+            with self.lock:
+                self.acks.append(msg)
 
     def _stream(self, node):
         if self.paused.is_set():
